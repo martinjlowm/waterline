@@ -1,0 +1,11 @@
+[build]
+target = "index.html"
+dist = "dist"
+filehash = true
+
+[watch]
+watch = ["src", "style", "index.html", "public", "../crates", "../data"]
+
+[serve]
+port = 8080
+open = false

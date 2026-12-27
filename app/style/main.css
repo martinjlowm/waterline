@@ -1,0 +1,458 @@
+:root {
+  --glass: #cfe0dd;
+  --glass-deep: #b4cdc9;
+  --pane: #e6f0ee;
+  --ink: #12302b;
+  --ink-soft: #3d5b55;
+  --clay: #b9583a;
+  --clay-dark: #8f3f28;
+  --water: #1f5fa8;
+  --water-light: #5b97d6;
+  --alert: #f3d9a4;
+  --display: "Bricolage Grotesque", "Avenir Next", sans-serif;
+  --body: "Familjen Grotesk", "Avenir Next", sans-serif;
+  --pot-height: 7rem;
+  --line: 28%;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  color: var(--ink);
+  background: linear-gradient(var(--glass), var(--glass-deep)) fixed;
+  font: 400 1.0625rem / 1.5 var(--body);
+}
+
+main,
+header,
+footer {
+  max-width: 72rem;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 3rem);
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-family: var(--display);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+h1 {
+  max-width: 13ch;
+  font-size: clamp(2.75rem, 9vw, 6rem);
+  font-weight: 750;
+}
+
+h2 {
+  font-size: 1.6rem;
+  font-weight: 650;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+.file {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  background: transparent;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover,
+.file:hover {
+  background: var(--pane);
+}
+
+:focus-visible,
+.file:focus-within {
+  outline: 3px solid var(--water);
+  outline-offset: 2px;
+}
+
+button.primary {
+  border-color: var(--water);
+  background: var(--water);
+  color: #fff;
+}
+
+button.primary:hover {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+button.quiet {
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding-block: 1.25rem;
+}
+
+.wordmark {
+  padding-bottom: 0.1rem;
+  border-bottom: 3px solid var(--water);
+  font: 750 1.35rem / 1 var(--display);
+  letter-spacing: -0.03em;
+}
+
+.status {
+  flex: 1 1 12rem;
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.status span {
+  margin-left: 0.75rem;
+}
+
+.notice {
+  max-width: 66rem;
+  margin: 0 auto 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 4px;
+  background: var(--alert);
+}
+
+div.notice button {
+  margin-right: 0.75rem;
+}
+
+.welcome {
+  padding-block: 12vh;
+}
+
+.welcome p {
+  max-width: 34rem;
+  margin-block: 1.5rem 2rem;
+  font-size: 1.25rem;
+}
+
+.visit {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: end;
+  gap: 1rem 3rem;
+  padding-block: 3rem 4rem;
+}
+
+.visit h1 {
+  grid-row: span 2;
+}
+
+.visit .primary {
+  justify-self: start;
+}
+
+.round {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.round li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--ink-soft);
+}
+
+.round label {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3rem;
+}
+
+.round input {
+  width: 1.35rem;
+  height: 1.35rem;
+  accent-color: var(--water);
+}
+
+.round .name {
+  font-weight: 600;
+}
+
+.round .room {
+  color: var(--ink-soft);
+}
+
+.shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.shelf ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 2rem 0;
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The line belongs to the cells, so it runs unbroken through every row of pots. */
+.shelf li {
+  position: relative;
+}
+
+.shelf li::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: calc(6.5rem + var(--pot-height) * 0.72);
+  height: 2px;
+  background: var(--ink);
+  pointer-events: none;
+}
+
+.plant {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  padding: 0 0.5rem 0.5rem;
+  border: 0;
+  font-weight: 400;
+}
+
+.foliage {
+  width: 6.5rem;
+  height: 6.5rem;
+  border-radius: 50% 50% 0 0;
+  object-fit: cover;
+}
+
+.sprig {
+  background:
+    radial-gradient(ellipse 22% 42% at 50% 52%, #2f7458 98%, transparent),
+    radial-gradient(ellipse 40% 17% at 27% 58%, #3f8b6a 98%, transparent),
+    radial-gradient(ellipse 40% 17% at 73% 66%, #24604a 98%, transparent);
+}
+
+.pot {
+  position: relative;
+  width: 6.5rem;
+  height: var(--pot-height);
+  overflow: hidden;
+  clip-path: polygon(0 0, 100% 0, 84% 100%, 16% 100%);
+  background: linear-gradient(90deg, var(--clay), var(--clay-dark));
+}
+
+.water {
+  position: absolute;
+  inset: auto 0 0;
+  border-top: 3px solid var(--water-light);
+  background: var(--water);
+  transform-origin: bottom;
+  animation: fill 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes fill {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.plant .name {
+  margin-top: 0.5rem;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.plant .due,
+.legend,
+.hint,
+.species {
+  color: var(--ink-soft);
+}
+
+.lower {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 3rem;
+  padding-block: 4rem;
+}
+
+.upcoming ol {
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.upcoming li {
+  display: grid;
+  grid-template-columns: 13rem 1fr;
+  gap: 1rem;
+  padding-block: 0.6rem;
+  border-top: 1px solid var(--ink-soft);
+}
+
+.day {
+  font-weight: 600;
+}
+
+label:not(.file, .round label) {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 1rem;
+  font-weight: 600;
+}
+
+input:not([type="checkbox"], [type="file"]),
+select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.6rem;
+  border: 2px solid var(--ink-soft);
+  border-radius: 4px;
+  background: #fff;
+  font-weight: 400;
+}
+
+dialog {
+  width: min(34rem, 100vw);
+  max-height: 100dvh;
+  padding: 1.5rem;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--pane);
+}
+
+dialog::backdrop {
+  background: rgb(18 48 43 / 0.6);
+}
+
+dialog .close {
+  float: right;
+  margin-left: 1rem;
+}
+
+dialog .notice {
+  clear: both;
+  margin-top: 1rem;
+}
+
+dialog form .primary,
+.actions {
+  margin-top: 1.5rem;
+}
+
+dt {
+  margin-top: 0.75rem;
+  font-weight: 650;
+}
+
+dd {
+  margin: 0;
+}
+
+.viewfinder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.viewfinder video {
+  display: none;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 4px;
+  background: var(--ink);
+  object-fit: cover;
+}
+
+.viewfinder.live video {
+  display: block;
+}
+
+.file input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.choices {
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choices button {
+  display: grid;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--ink-soft);
+  border-radius: 0;
+  text-align: left;
+  font-weight: 400;
+}
+
+.choices .examples {
+  overflow: hidden;
+  color: var(--ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+footer {
+  padding-block: 2rem;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+footer p {
+  max-width: 44rem;
+  margin: 0 0 0.5rem;
+}
+
+@media (max-width: 44rem) {
+  .visit,
+  .lower {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .visit h1 {
+    grid-row: auto;
+  }
+
+  .upcoming li {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .water {
+    animation: none;
+  }
+}

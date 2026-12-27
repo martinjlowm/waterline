@@ -1,0 +1,20 @@
+# Nix / devenv / direnv
+.devenv/
+.direnv/
+.devenv.flake.nix
+devenv.local.nix
+.pre-commit-config.yaml
+result
+result-*
+
+# Build output
+target/
+app/dist/
+
+# Node, for the workflow source in .github/cdk
+node_modules/
+
+# Local OAuth client id and Pl@ntNet key
+.env
+
+.DS_Store
