@@ -2,20 +2,19 @@
 
 use super::sheet::Sheet;
 use crate::camera::{self, Photo};
-use crate::plantnet;
+use crate::recognition::{self, Progress};
 use crate::session::Session;
-use garden::catalogue::{CareEntry, Precision, care_for, search};
+use garden::catalogue::{CareEntry, search};
 use garden::date::{day_from_iso, iso, season};
-use garden::identification::Candidate;
 use garden::model::{LONGEST_INTERVAL_DAYS, NewPlant, SeasonalIntervals};
+use garden::recognition::{Candidate, Plant};
 use leptos::html::{Input, Video};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use web_sys::MediaStream;
 
 const SEARCH_RESULTS_MAX: usize = 8;
-/// The suggestion for a plant whose species and genus are both missing from the catalogue.
-const FALLBACK_INTERVAL_DAYS: u32 = 7;
+const INTERVAL_WITHOUT_DATA_DAYS: u32 = 7;
 
 #[derive(Clone)]
 struct Draft {
@@ -28,29 +27,21 @@ struct Draft {
 #[derive(Clone)]
 enum Step {
     Find,
-    Identifying,
+    Identifying(Progress),
     Choose(Vec<Candidate>),
     Describe(Draft),
 }
 
-fn draft_from_candidate(candidate: &Candidate, entries: &[CareEntry]) -> Draft {
-    let species = &candidate.species;
-    let found = care_for(
-        entries,
-        &species.scientific_name_without_author,
-        &species.genus.scientific_name_without_author,
-    );
+fn draft_from_plant(plant: &Plant, entries: &[CareEntry]) -> Draft {
+    let care = entries.iter().find(|entry| entry.id == plant.care_id);
     Draft {
-        name: candidate.display_name().into(),
-        species: species.scientific_name_without_author.clone(),
-        note: match found {
-            Some((_, Precision::Species)) => "The interval is for this species.",
-            Some((_, Precision::Genus)) => {
-                "This species has no data. The interval is for a close relative."
-            }
-            None => "This plant has no data. Set the interval yourself.",
+        name: plant.common_name.clone(),
+        species: plant.species.clone(),
+        note: match care {
+            Some(_) => "The interval is for this plant.",
+            None => "The watering data did not load. Set the interval yourself.",
         },
-        care: found.map(|(entry, _)| entry.clone()),
+        care: care.cloned(),
     }
 }
 
@@ -69,16 +60,14 @@ pub fn AddPlant(on_close: impl Fn() + Copy + Send + Sync + 'static) -> impl Into
     let step = RwSignal::new(Step::Find);
     let photo = StoredValue::new_local(None::<Photo>);
     let error = RwSignal::new(None::<&'static str>);
-    let can_identify = session
-        .config
-        .with_value(|config| config.plantnet_key().is_some());
 
     let on_photo = move |taken: Photo| {
         photo.set_value(Some(taken.clone()));
         error.set(None);
-        step.set(Step::Identifying);
+        step.set(Step::Identifying(Progress::Comparing));
         spawn_local(async move {
-            match plantnet::identify(session.config.get_value().plantnet_key(), &taken.full).await {
+            let on_progress = move |progress| step.set(Step::Identifying(progress));
+            match recognition::identify(&taken.middle_square_rgba, on_progress).await {
                 Ok(candidates) => step.set(Step::Choose(candidates)),
                 Err(failure) => {
                     error.set(Some(failure.message()));
@@ -103,9 +92,8 @@ pub fn AddPlant(on_close: impl Fn() + Copy + Send + Sync + 'static) -> impl Into
             {move || match step.get() {
                 Step::Find => {
                     view! {
-                        <Show when=move || can_identify>
+
                             <Viewfinder on_photo on_error=move |message| error.set(Some(message)) />
-                        </Show>
                         <NameSearch on_choose=move |entry| {
                             error.set(None);
                             step.set(Step::Describe(draft_from_entry(&entry)));
@@ -113,8 +101,8 @@ pub fn AddPlant(on_close: impl Fn() + Copy + Send + Sync + 'static) -> impl Into
                     }
                         .into_any()
                 }
-                Step::Identifying => {
-                    view! { <p role="status">"Comparing your photo with Pl@ntNet"</p> }.into_any()
+                Step::Identifying(progress) => {
+                    view! { <p role="status">{progress.message()}</p> }.into_any()
                 }
                 Step::Choose(candidates) => {
                     view! {
@@ -123,25 +111,22 @@ pub fn AddPlant(on_close: impl Fn() + Copy + Send + Sync + 'static) -> impl Into
                             {candidates
                                 .into_iter()
                                 .map(|candidate| {
-                                    let name = candidate.display_name().to_string();
-                                    let species = candidate
-                                        .species
-                                        .scientific_name_without_author
-                                        .clone();
-                                    let percent = format!("{:.0}% match", candidate.score * 100.0);
+                                    let Candidate { plant, strength } = candidate;
+                                    let name = plant.common_name.clone();
+                                    let species = plant.species.clone();
                                     view! {
                                         <li>
                                             <button on:click=move |_| {
                                                 let draft = session
                                                     .catalogue
                                                     .with_untracked(|entries| {
-                                                        draft_from_candidate(&candidate, entries)
+                                                        draft_from_plant(&plant, entries)
                                                     });
                                                 step.set(Step::Describe(draft));
                                             }>
                                                 <strong>{name}</strong>
                                                 <span>{species}</span>
-                                                <span>{percent}</span>
+                                                <span>{strength.label()}</span>
                                             </button>
                                         </li>
                                     }
@@ -191,7 +176,7 @@ fn Viewfinder(
             let Some(video) = video.get_untracked() else {
                 return;
             };
-            match camera::photo_from_video(&video).await {
+            match camera::photo_from_video(&video) {
                 Ok(photo) => on_photo(photo),
                 Err(_) => on_error("The camera is still starting. Try again."),
             }
@@ -301,7 +286,7 @@ fn Describe(draft: Draft, on_save: impl Fn(NewPlant) + Copy + 'static) -> impl I
         .care
         .as_ref()
         .and_then(CareEntry::intervals)
-        .unwrap_or(SeasonalIntervals::every(FALLBACK_INTERVAL_DAYS));
+        .unwrap_or(SeasonalIntervals::every(INTERVAL_WITHOUT_DATA_DAYS));
     let suggested_days = suggested.during(season(today, hemisphere));
 
     let name = NodeRef::<Input>::new();

@@ -1,6 +1,7 @@
 //! Frames from the camera or a photo file, as the two sizes the app needs.
 
-use js_sys::{Function, Promise};
+use garden::recognition::PHOTO_SIDE_PX;
+use js_sys::Reflect;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
@@ -8,14 +9,14 @@ use web_sys::{
     MediaStreamConstraints, MediaStreamTrack,
 };
 
-/// Stays above the 800 pixels below which Pl@ntNet guarantees no quality.
-const PHOTO_SIDE_PX: f64 = 1280.0;
+const VIDEO_WIDTH_PX: f64 = 1280.0;
 const THUMBNAIL_SIDE_PX: f64 = 240.0;
 const JPEG: &str = "image/jpeg";
 
 #[derive(Clone)]
 pub struct Photo {
-    pub full: Blob,
+    /// `PHOTO_SIDE_PX` wide and high.
+    pub middle_square_rgba: Vec<u8>,
     pub thumbnail_url: String,
 }
 
@@ -36,7 +37,7 @@ pub async fn open() -> Result<MediaStream, JsValue> {
     let video = serde_json::to_string(&RearCamera {
         facing_mode: "environment",
         width: Ideal {
-            ideal: PHOTO_SIDE_PX,
+            ideal: VIDEO_WIDTH_PX,
         },
     })
     .expect("a struct of plain values serializes");
@@ -56,52 +57,53 @@ pub fn close(stream: &MediaStream) {
     }
 }
 
+type Draw<'a> = &'a dyn Fn(&CanvasRenderingContext2d, f64, f64) -> Result<(), JsValue>;
+
 fn canvas(
     width: f64,
     height: f64,
-    side_max: f64,
-    draw: impl Fn(&CanvasRenderingContext2d, f64, f64) -> Result<(), JsValue>,
-) -> Result<HtmlCanvasElement, JsValue> {
-    let scale = (side_max / width.max(height)).min(1.0);
-    let (width, height) = ((width * scale).round(), (height * scale).round());
+) -> Result<(HtmlCanvasElement, CanvasRenderingContext2d), JsValue> {
     let document = web_sys::window()
         .and_then(|window| window.document())
         .expect("the app runs in a document");
     let canvas: HtmlCanvasElement = document.create_element("canvas")?.dyn_into()?;
     canvas.set_width(width as u32);
     canvas.set_height(height as u32);
-    let context = canvas
+    let context: CanvasRenderingContext2d = canvas
         .get_context("2d")?
         .ok_or("no 2d canvas")?
         .dyn_into()?;
-    draw(&context, width, height)?;
-    Ok(canvas)
+    // Averages the pixels of a large photo, so fine leaf patterns survive the reduction.
+    Reflect::set(&context, &"imageSmoothingQuality".into(), &"high".into())?;
+    Ok((canvas, context))
 }
 
-async fn photo(
-    width: f64,
-    height: f64,
-    draw: impl Fn(&CanvasRenderingContext2d, f64, f64) -> Result<(), JsValue>,
-) -> Result<Photo, JsValue> {
-    let thumbnail_url =
-        canvas(width, height, THUMBNAIL_SIDE_PX, &draw)?.to_data_url_with_type(JPEG)?;
-    let full = canvas(width, height, PHOTO_SIDE_PX, &draw)?;
-    let encoded = Promise::new(&mut |resolve: Function, reject: Function| {
-        let done = Closure::once_into_js(move |blob: Option<Blob>| {
-            let _ = match blob {
-                Some(blob) => resolve.call1(&JsValue::NULL, &blob),
-                None => reject.call0(&JsValue::NULL),
-            };
-        });
-        let _ = full.to_blob_with_type(done.unchecked_ref(), JPEG);
-    });
+fn thumbnail_url(width: f64, height: f64, draw: Draw) -> Result<String, JsValue> {
+    let scale = (THUMBNAIL_SIDE_PX / width.max(height)).min(1.0);
+    let (width, height) = ((width * scale).round(), (height * scale).round());
+    let (canvas, context) = canvas(width, height)?;
+    draw(&context, width, height)?;
+    canvas.to_data_url_with_type(JPEG)
+}
+
+fn middle_square(width: f64, height: f64, draw: Draw) -> Result<Vec<u8>, JsValue> {
+    let side = PHOTO_SIDE_PX as f64;
+    let scale = side / width.min(height);
+    let (width, height) = (width * scale, height * scale);
+    let (_, context) = canvas(side, side)?;
+    context.translate((side - width) / 2.0, (side - height) / 2.0)?;
+    draw(&context, width, height)?;
+    Ok(context.get_image_data(0.0, 0.0, side, side)?.data().0)
+}
+
+fn photo(width: f64, height: f64, draw: Draw) -> Result<Photo, JsValue> {
     Ok(Photo {
-        full: JsFuture::from(encoded).await?.dyn_into()?,
-        thumbnail_url,
+        middle_square_rgba: middle_square(width, height, draw)?,
+        thumbnail_url: thumbnail_url(width, height, draw)?,
     })
 }
 
-pub async fn photo_from_video(video: &HtmlVideoElement) -> Result<Photo, JsValue> {
+pub fn photo_from_video(video: &HtmlVideoElement) -> Result<Photo, JsValue> {
     let (width, height) = (
         f64::from(video.video_width()),
         f64::from(video.video_height()),
@@ -109,10 +111,9 @@ pub async fn photo_from_video(video: &HtmlVideoElement) -> Result<Photo, JsValue
     if width == 0.0 {
         return Err("the camera has no frame yet".into());
     }
-    photo(width, height, |context, width, height| {
+    photo(width, height, &|context, width, height| {
         context.draw_image_with_html_video_element_and_dw_and_dh(video, 0.0, 0.0, width, height)
     })
-    .await
 }
 
 pub async fn photo_from_file(file: &Blob) -> Result<Photo, JsValue> {
@@ -123,9 +124,8 @@ pub async fn photo_from_file(file: &Blob) -> Result<Photo, JsValue> {
     photo(
         f64::from(bitmap.width()),
         f64::from(bitmap.height()),
-        |context, width, height| {
+        &|context, width, height| {
             context.draw_image_with_image_bitmap_and_dw_and_dh(&bitmap, 0.0, 0.0, width, height)
         },
     )
-    .await
 }

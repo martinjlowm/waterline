@@ -26,7 +26,7 @@ jobs:
         name: Restore the cargo cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          key: build-${{ hashFiles('Cargo.lock', 'devenv.lock', 'nix/verus.nix') }}
+          key: build-${{ hashFiles('Cargo.lock', 'devenv.lock', 'nix/verus.nix', 'recognition/assets.mjs') }}
           path: |-
             ~/.cargo/registry
             target
@@ -57,7 +57,7 @@ jobs:
         name: Restore the cargo cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          key: check-${{ hashFiles('Cargo.lock', 'devenv.lock', 'nix/verus.nix') }}
+          key: check-${{ hashFiles('Cargo.lock', 'devenv.lock', 'nix/verus.nix', 'recognition/assets.mjs') }}
           path: |-
             ~/.cargo/registry
             target
@@ -80,7 +80,7 @@ jobs:
         name: Restore the cargo cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          key: prove-${{ hashFiles('Cargo.lock', 'devenv.lock', 'nix/verus.nix') }}
+          key: prove-${{ hashFiles('Cargo.lock', 'devenv.lock', 'nix/verus.nix', 'recognition/assets.mjs') }}
           path: |-
             ~/.cargo/registry
             target

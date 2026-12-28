@@ -89,44 +89,6 @@ impl CareEntry {
     fn breadth(&self) -> usize {
         self.common_examples.matches(',').count()
     }
-
-    fn names(&self, phrase: &str) -> bool {
-        contains_phrase(&self.common_examples, phrase) || contains_phrase(&self.type_name, phrase)
-    }
-}
-
-/// Case-insensitive, and only on whole words.
-fn contains_phrase(text: &str, phrase: &str) -> bool {
-    let (text, phrase) = (text.to_lowercase(), phrase.to_lowercase());
-    !phrase.is_empty()
-        && text.match_indices(&phrase).any(|(start, matched)| {
-            let before = text[..start].chars().next_back();
-            let after = text[start + matched.len()..].chars().next();
-            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
-        })
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Precision {
-    Species,
-    Genus,
-}
-
-fn closest<'a>(entries: &'a [CareEntry], phrase: &str) -> Option<&'a CareEntry> {
-    entries
-        .iter()
-        .filter(|entry| entry.names(phrase))
-        .min_by_key(|entry| (!entry.is_houseplant(), entry.breadth()))
-}
-
-pub fn care_for<'a>(
-    entries: &'a [CareEntry],
-    species: &str,
-    genus: &str,
-) -> Option<(&'a CareEntry, Precision)> {
-    closest(entries, species)
-        .map(|entry| (entry, Precision::Species))
-        .or_else(|| closest(entries, genus).map(|entry| (entry, Precision::Genus)))
 }
 
 /// Entries that mention `query`, those with a matching name first.
@@ -161,19 +123,8 @@ mod tests {
     const DATA: &str = include_str!("../../../data/watering.json");
 
     #[test]
-    fn the_shipped_catalogue_answers_for_common_houseplants() {
+    fn every_shipped_entry_has_an_interval() {
         let entries: Vec<CareEntry> = serde_json::from_str(DATA).unwrap();
         assert!(entries.iter().all(|entry| entry.intervals().is_some()));
-        for (species, genus, id) in [
-            ("Zamioculcas zamiifolia", "Zamioculcas", "zz-plant"),
-            ("Goeppertia orbifolia", "Goeppertia", "calathea-orbifolia"),
-        ] {
-            let (entry, precision) = care_for(&entries, species, genus).unwrap();
-            assert_eq!(precision, Precision::Species);
-            assert!(entry.id.starts_with(id), "{species} gave {}", entry.id);
-        }
-        let (_, precision) = care_for(&entries, "Monstera nonesuch", "Monstera").unwrap();
-        assert_eq!(precision, Precision::Genus);
-        assert!(care_for(&entries, "Nonesuch nonesuch", "Nonesuch").is_none());
     }
 }

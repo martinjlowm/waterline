@@ -14,7 +14,7 @@ app/dist/
 # Node, for the workflow source in .github/cdk
 node_modules/
 
-# Local OAuth client id and Pl@ntNet key
+# Local OAuth client id
 .env
 
 .DS_Store

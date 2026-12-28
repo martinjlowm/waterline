@@ -12,6 +12,7 @@ cpSync('app/dist', `${staging}/dist`, { recursive: true });
 rmSync(`${staging}/dist/config.json`);
 cpSync('LICENSE', `${staging}/LICENSE`);
 cpSync('data/LICENSE', `${staging}/LICENSE-watering-data`);
+cpSync('recognition/LICENSE-third-party', `${staging}/LICENSE-third-party`);
 writeFileSync(
   `${staging}/package.json`,
   JSON.stringify(
@@ -19,7 +20,7 @@ writeFileSync(
       name: '@martinjlowm/waterline',
       version,
       description: 'The Waterline page and its WebAssembly, ready to host',
-      license: 'SEE LICENSE IN LICENSE and LICENSE-watering-data',
+      license: 'SEE LICENSE IN LICENSE, LICENSE-watering-data and LICENSE-third-party',
       repository: 'github:martinjlowm/waterline',
     },
     null,

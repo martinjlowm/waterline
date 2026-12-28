@@ -21,8 +21,13 @@ fmt:
 fmt-check:
     treefmt --ci
 
+# The browser runtime of the model. The generator's own packages are left out.
+[private]
+runtime:
+    cd recognition && yarn install --frozen-lockfile --production --silent
+
 # Write app/dist, the page and its WebAssembly
-build:
+build: runtime
     cd app && trunk build --release
 
 # Write target/waterline-<version>.tgz, which is what a release carries
@@ -31,8 +36,13 @@ package: build
     node package.mjs
 
 # The application on localhost:8080, rebuilt on every edit
-serve:
+serve: runtime
     cd app && trunk serve
+
+# Write data/plants.json and data/plants.i8 from data/watering.json. Run it after `just data`.
+[doc("Embed the plant names for photo recognition")]
+embed:
+    cd recognition && yarn install --frozen-lockfile --silent && node embed.mjs
 
 # Regenerate the workflows from .github/cdk/main.ts
 synth:

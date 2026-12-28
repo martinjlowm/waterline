@@ -1,0 +1,13 @@
+{
+  "name": "waterline-recognition",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "onnxruntime-web": "1.31.1"
+  },
+  "devDependencies": {
+    "@huggingface/tokenizers": "0.3.0",
+    "onnxruntime-node": "1.31.1"
+  }
+}
