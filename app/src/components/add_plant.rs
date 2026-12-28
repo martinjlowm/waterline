@@ -5,9 +5,10 @@ use crate::camera::{self, Photo};
 use crate::recognition::{self, Progress};
 use crate::session::Session;
 use garden::catalogue::{CareEntry, search};
-use garden::date::{day_from_iso, iso, season};
+use garden::date::{day_from_iso, iso};
 use garden::model::{LONGEST_INTERVAL_DAYS, NewPlant, SeasonalIntervals};
 use garden::recognition::{Candidate, Plant};
+use garden::sunlight::daily_energy_mj;
 use leptos::html::{Input, Video};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -279,15 +280,15 @@ fn NameSearch(on_choose: impl Fn(CareEntry) + Copy + Send + Sync + 'static) -> i
 fn Describe(draft: Draft, on_save: impl Fn(NewPlant) + Copy + 'static) -> impl IntoView {
     let session = expect_context::<Session>();
     let today = session.today.get_untracked();
-    let hemisphere = session
+    let latitude = session
         .state
-        .with_untracked(|state| state.garden.settings.hemisphere);
+        .with_untracked(|state| state.garden.settings.latitude());
     let suggested = draft
         .care
         .as_ref()
         .and_then(CareEntry::intervals)
         .unwrap_or(SeasonalIntervals::every(INTERVAL_WITHOUT_DATA_DAYS));
-    let suggested_days = suggested.during(season(today, hemisphere));
+    let suggested_days = suggested.at_energy(daily_energy_mj(latitude, today));
 
     let name = NodeRef::<Input>::new();
     let room = NodeRef::<Input>::new();

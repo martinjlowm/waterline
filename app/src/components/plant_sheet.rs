@@ -1,6 +1,6 @@
 use super::sheet::Sheet;
 use crate::session::Session;
-use garden::date::{long, season};
+use garden::date::long;
 use leptos::prelude::*;
 
 #[component]
@@ -13,7 +13,7 @@ pub fn PlantSheet(id: u32, on_close: impl Fn() + Copy + Send + Sync + 'static) -
             (plant.cloned(), state.garden.settings)
         });
         let plant = plant?;
-        let interval = plant.interval_days(season(today, settings.hemisphere));
+        let interval = plant.interval_days_on(today, settings.latitude());
         let care = session.catalogue.with(|entries| {
             let care_id = plant.care_id.as_ref()?;
             entries.iter().find(|entry| &entry.id == care_id).cloned()
@@ -23,7 +23,7 @@ pub fn PlantSheet(id: u32, on_close: impl Fn() + Copy + Send + Sync + 'static) -
             <p class="species">{plant.species}</p>
             <dl>
                 <dt>"Waters every"</dt>
-                <dd>{format!("{interval} days this season")}</dd>
+                <dd>{format!("{interval} days at this time of year")}</dd>
                 <dt>"Last watered"</dt>
                 <dd>{long(plant.last_watered_day)}</dd>
                 {care

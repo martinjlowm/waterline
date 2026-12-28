@@ -8,7 +8,7 @@ check: fmt-check verify test lint build
 verify:
     cargo-verus verify -p planner
 
-# The seams that Verus does not cover: Serde, the shipped data and the change of season
+# The seams that Verus does not cover: Serde, the shipped data and the solar energy
 test:
     cargo test -p garden
 

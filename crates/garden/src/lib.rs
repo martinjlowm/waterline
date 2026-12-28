@@ -8,4 +8,5 @@ pub mod date;
 pub mod model;
 pub mod recognition;
 pub mod snapshot;
+pub mod sunlight;
 pub mod sync;
