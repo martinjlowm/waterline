@@ -52,7 +52,7 @@ const shell = (cacheName: string) => [
     name: 'Restore the cargo cache',
     with: {
       path: '~/.cargo/registry\ntarget',
-      key: `${cacheName}-${hashFiles('Cargo.lock', 'devenv.lock', 'nix/verus.nix')}`,
+      key: `${cacheName}-${hashFiles('Cargo.lock', 'devenv.lock', 'nix/verus.nix', 'recognition/assets.mjs')}`,
     },
   }),
   { name: 'Install devenv', run: `nix profile install ${DEVENV}` },

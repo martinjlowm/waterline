@@ -6,6 +6,5 @@ writeFileSync(
   join(process.env.TRUNK_STAGING_DIR, 'config.json'),
   JSON.stringify({
     googleClientId: process.env.WATERLINE_GOOGLE_CLIENT_ID ?? '',
-    plantnetKey: process.env.WATERLINE_PLANTNET_KEY ?? '',
   }),
 );

@@ -3,6 +3,7 @@
 Waterline identifies your houseplants from a photo, looks up how often each one drinks, and
 groups them into shared watering visits. The visits are events with reminders in your own
 Google Calendar. The app is Rust compiled to WebAssembly, and there is no Waterline server.
+Photos never leave your device, because the recognition model runs in the browser.
 
 This repository builds and releases the app.
 [`martinjlowm/aws`](https://github.com/martinjlowm/aws) hosts it, under `waterline/`.
@@ -18,8 +19,8 @@ Run the app on your computer.
 3. Run `just serve`.
 4. Open `localhost:8080`, press "Add your first plant" and search for `pothos`.
 
-The plant now has a watering plan. Without the two identifiers in the next section, the app
-saves it only in this browser.
+The plant now has a watering plan. Without the client ID in the next section, the app saves
+it only in this browser.
 
 ---
 
@@ -36,17 +37,25 @@ saves it only in this browser.
 
 While the consent screen is in testing mode, only the test users you list can sign in.
 
-### Turn on photo recognition
+### Refresh the watering data
 
-1. Create an account at [my.plantnet.org](https://my.plantnet.org/).
-2. In the settings, expose the API key and list the same two origins.
-3. Set `WATERLINE_PLANTNET_KEY` in `.env`.
+1. Run `just data <commit>` with a commit of Plantfolio Common Plants.
+2. Run `just embed`, which gives the new plant names their embeddings.
+3. Run `just test` and commit the three files in `data`.
+
+### Change the recognition model
+
+1. Change `MODEL` in `recognition/assets.mjs`, and its source and SHA-256 in
+   `recognition/stage.mjs`.
+2. Change the text encoder in `recognition/embed.mjs` to the one of the same model.
+3. Run `just embed`.
+4. Measure the thresholds in `crates/garden/src/recognition.rs` again. They hold for one model.
 
 ### Release a version
 
 1. Raise `version` under `[workspace.package]` in `Cargo.toml`, run `just build`, and commit
    `Cargo.toml` and `Cargo.lock`.
-2. Tag the commit with that version, for example `git tag v0.2.0`, and push the tag.
+2. Tag the commit with that version, for example `git tag v0.3.0`, and push the tag.
 
 CI publishes the package once every check passes. The live site changes when
 `martinjlowm/aws` pins the new version.
@@ -78,9 +87,11 @@ manifests" workflow fails if they differ.
 | Path | Holds |
 |---|---|
 | `crates/planner` | Decisions, each proved by Verus |
-| `crates/garden` | Plants, watering catalogue, calendar events and the sync plan, without I/O |
-| `app` | The Leptos interface, the camera, Google and Pl@ntNet |
+| `crates/garden` | Plants, watering catalogue, recognition, calendar events and the sync plan, without I/O |
+| `app` | The Leptos interface, the camera and Google |
+| `recognition` | The worker that runs the model, and the script that embeds the plant names |
 | `data/watering.json` | Watering intervals, written by `just data` |
+| `data/plants.json`, `data/plants.i8` | The plants a photo can match and their embeddings, written by `just embed` |
 | `.github/cdk` | The source of `.github/workflows` |
 
 ### What Verus proves
@@ -97,7 +108,7 @@ manifests" workflow fails if they differ.
 | `revisions::newest` | The result is the highest revision |
 | `revisions::resolve` | A change that exists on one side only is never discarded |
 
-Serde, the browser and Google Calendar are outside the proofs. Three tests cover the first,
+Serde, the browser and Google Calendar are outside the proofs. Four tests cover the shipped data and Serde,
 through `just test`.
 
 ### Where data lives
@@ -120,17 +131,22 @@ through `just test`.
 ### The release package
 
 `waterline-<version>.tgz` is an npm package named `@martinjlowm/waterline`. Its `dist`
-directory holds the page, the WebAssembly, the styles, the fonts and the watering data.
+directory holds the page, the WebAssembly, the styles, the fonts, the watering data and the
+recognition model.
+
+| Files in `dist` | Caching |
+|---|---|
+| `index.html`, `favicon.svg`, `watering.json`, `plants.json`, `plants.i8`, `recognise.mjs`, `recognition-assets.mjs` | Check on every load. The names stay when the content changes |
+| Every other file | Keep for good. The name changes with the content |
 
 ### `/config.json`
 
 | Field | Value | While it is empty or missing |
 |---|---|---|
 | `googleClientId` | The OAuth client ID | Sign-in is off. Plants stay in the browser |
-| `plantnetKey` | The Pl@ntNet key | Photo recognition is off. Search by name works |
 
-The page downloads this file, so both values are public. `just serve` writes it from
-`WATERLINE_GOOGLE_CLIENT_ID` and `WATERLINE_PLANTNET_KEY` in `.env`.
+The page downloads this file, so the value is public. `just serve` writes it from
+`WATERLINE_GOOGLE_CLIENT_ID` in `.env`.
 
 ---
 
@@ -156,6 +172,21 @@ A plan waits until some plant reaches its deadline, then waters every plant that
 "Water early to save a trip" setting decides how early a plant is ready. The proofs bound every
 gap. They do not claim that the number of visits is the smallest possible.
 
+### Why photos are recognised in the browser
+
+A recognition service needs a key, a cost limit and a server that holds both. A model in the page
+needs none of them, and the photo stays on the device. The price is a download of 104 MB before
+the first photo, and lower accuracy than a large model gives.
+
+The model is BioCLIP with int8 weights. It compares a photo with the names of the plants in the
+watering data, so every answer has a watering interval. The figures come from 100 photos of
+potted plants that iNaturalist users published in 2026, two for each of 50 houseplants. The right
+plant was first for 61 of them in Chrome, and among the four choices for 76. The app
+therefore offers four choices and a search, and never decides alone.
+
+Two other models were measured or considered. BioCLIP 2.5 Mobile is 24 MB, but it knows only 8 of
+those 50 houseplants. BioCLIP 2 is about 308 MB, which is too large for a phone.
+
 ### Why the watering data is bundled
 
 The live services were a poor fit. Perenual limits its free tier to 100 requests a day,
@@ -170,3 +201,7 @@ point. "Soil still moist" lengthens it for your home.
 The code is MIT. `data/watering.json` is an adaptation of
 [Plantfolio Common Plants](https://github.com/Luminoid/plantfolio-common-plants) by Luminoid,
 under CC BY-NC-SA 4.0. That licence forbids commercial use. `data/trim.mjs` is the adaptation.
+`data/plants.json` and `data/plants.i8` derive from it, under the same licence.
+
+[BioCLIP](https://huggingface.co/imageomics/bioclip) and ONNX Runtime Web are MIT. Their notices
+are in `recognition/LICENSE-third-party`.

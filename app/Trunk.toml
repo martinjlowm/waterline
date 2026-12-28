@@ -8,8 +8,21 @@ stage = "post_build"
 command = "node"
 command_arguments = ["write-config.mjs"]
 
+[[hooks]]
+stage = "post_build"
+command = "node"
+command_arguments = ["../recognition/stage.mjs"]
+
 [watch]
-watch = ["src", "style", "index.html", "public", "../crates", "../data"]
+watch = [
+  "src",
+  "style",
+  "index.html",
+  "public",
+  "../crates",
+  "../data",
+  "../recognition",
+]
 
 [serve]
 port = 8080

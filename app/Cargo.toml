@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 console_error_panic_hook = "0.1"
+futures-channel = "0.3"
+futures-util = { version = "0.3", default-features = false }
 garden.workspace = true
 gloo-net = { version = "0.6", default-features = false, features = [
   "http",
@@ -31,18 +33,22 @@ features = [
   "Document",
   "File",
   "FileList",
-  "FormData",
   "HtmlCanvasElement",
   "HtmlDialogElement",
   "HtmlInputElement",
   "HtmlVideoElement",
   "ImageBitmap",
+  "ImageData",
   "MediaDevices",
   "MediaStream",
   "MediaStreamConstraints",
   "MediaStreamTrack",
+  "MessageEvent",
   "Navigator",
   "Storage",
   "VisibilityState",
   "Window",
+  "Worker",
+  "WorkerOptions",
+  "WorkerType",
 ]

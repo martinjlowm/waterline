@@ -6,7 +6,7 @@ mod camera;
 mod components;
 mod config;
 mod google;
-mod plantnet;
+mod recognition;
 mod session;
 mod store;
 

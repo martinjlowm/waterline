@@ -5,7 +5,7 @@
 pub mod calendar;
 pub mod catalogue;
 pub mod date;
-pub mod identification;
 pub mod model;
+pub mod recognition;
 pub mod snapshot;
 pub mod sync;

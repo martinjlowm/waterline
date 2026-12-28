@@ -29,7 +29,7 @@ in {
     targets = ["wasm32-unknown-unknown"];
   };
 
-  # Exports the two public identifiers that .env.example names.
+  # Exports the public identifier that .env.example names.
   dotenv.enable = true;
   dotenv.disableHint = true;
 

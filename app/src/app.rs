@@ -53,8 +53,9 @@ pub fn App(config: Config) -> impl IntoView {
                 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">"CC BY-NC-SA 4.0"</a> "."
             </p>
             <p>
-                "The image-based plant species identification service used is based on the Pl@ntNet recognition API, regularly updated and accessible through the site "
-                <a href="https://my.plantnet.org/">"my.plantnet.org"</a> "."
+                "Photos are recognised on your device by "
+                <a href="https://huggingface.co/imageomics/bioclip">"BioCLIP"</a>
+                " from the Imageomics Institute, and never leave it."
             </p>
         </footer>
         <Show when=move || adding.get()>
