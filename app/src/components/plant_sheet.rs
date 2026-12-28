@@ -53,6 +53,10 @@ pub fn PlantSheet(id: u32, on_close: impl Fn() + Copy + Send + Sync + 'static) -
                 >
                     "I watered it"
                 </button>
+                <button on:click=move |_| {
+                    session.water_dry_soil(id);
+                    on_close();
+                }>"Soil was dry, I watered it"</button>
                 <button
                     class="quiet"
                     on:click=move |_| {

@@ -120,6 +120,13 @@ impl Session {
         self.change(|garden| garden.report_moist_soil(id, day));
     }
 
+    pub fn water_dry_soil(self, id: u32) {
+        let day = self.today.get_untracked();
+        self.state
+            .update(|state| state.garden.report_dry_soil(id, day));
+        self.water(vec![id]);
+    }
+
     pub fn change_settings(self, settings: Settings) {
         self.change(|garden| garden.change_settings(settings));
     }

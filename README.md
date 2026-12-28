@@ -194,7 +194,8 @@ The browser supplies the latitude if the person agrees. Longitude adds nothing t
 so the app drops it. It rounds the latitude to a degree, because every event in the calendar
 carries it. Without a location, the app uses 40° in the hemisphere that the settings name.
 
-The energy ignores clouds, windows, lamps and heating. "Soil still moist" corrects for those.
+The energy ignores clouds, windows, lamps and heating. "Soil still moist" and
+"Soil was dry" correct for those.
 
 ### Why photos are recognised in the browser
 
@@ -216,7 +217,14 @@ those 50 houseplants. BioCLIP 2 is about 308 MB, which is too large for a phone.
 The live services were a poor fit. Perenual limits its free tier to 100 requests a day,
 Trefle has no watering advice, and OpenFarm shut down. Plantfolio Common Plants has intervals
 in days for each season. Its authors are not horticulturists, so the interval is a starting
-point. "Soil still moist" lengthens it for your home.
+point. Two reports fit it to your home.
+
+"Soil still moist" adds days to every interval. "Soil was dry" first takes those days back, then
+shortens every interval by the same proportion. A fixed number of days would go wrong there. A
+cactus that waits 90 days in winter and 14 in summer would lose its whole summer interval to a
+winter report of 30 days. A report on a plant that was watered late changes nothing, because the
+delay explains the dry soil. One report takes at most half of the interval, so a wrong tap does
+limited harm.
 
 ---
 

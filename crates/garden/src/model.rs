@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 pub const LONGEST_INTERVAL_DAYS: u32 = 120;
 const PLANNED_DAYS: u32 = 56;
 const MOIST_SOIL_DAYS: u32 = 2;
+/// Soil that is dry today ran out of water at least this long ago.
+const DRY_SOIL_DAYS: u32 = 1;
+const WHOLE_PERMILLE: u32 = 1000;
 
 /// Field names are short because every scheduled event carries the whole garden.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -133,13 +136,33 @@ pub struct Plant {
     /// Added to the interval of every day. Each report of moist soil increases it.
     #[serde(rename = "a", default)]
     pub adjustment_days: i32,
+    /// The part of each interval the plant waits, in thousandths. A part shortens a long winter
+    /// interval and a short summer one alike, where a number of days could use up the short one.
+    #[serde(
+        rename = "k",
+        default = "whole_permille",
+        skip_serializing_if = "is_whole"
+    )]
+    pub interval_share_permille: u32,
     #[serde(rename = "l")]
     pub last_watered_day: Day,
 }
 
+fn whole_permille() -> u32 {
+    WHOLE_PERMILLE
+}
+
+fn is_whole(share_permille: &u32) -> bool {
+    *share_permille == WHOLE_PERMILLE
+}
+
 impl Plant {
+    fn shortened(&self, interval_days: u32) -> u32 {
+        (interval_days * self.interval_share_permille + WHOLE_PERMILLE / 2) / WHOLE_PERMILLE
+    }
+
     fn adjusted(&self, interval_days: u32) -> u32 {
-        interval_days
+        self.shortened(interval_days)
             .saturating_add_signed(self.adjustment_days)
             .clamp(1, LONGEST_INTERVAL_DAYS)
     }
@@ -198,6 +221,7 @@ impl Garden {
             care_id: plant.care_id,
             intervals: plant.intervals,
             adjustment_days: 0,
+            interval_share_permille: WHOLE_PERMILLE,
             last_watered_day: plant.last_watered_day,
         });
         self.revision += 1;
@@ -225,10 +249,35 @@ impl Garden {
             let wanted_days = (today + MOIST_SOIL_DAYS)
                 .saturating_sub(plant.last_watered_day)
                 .clamp(1, LONGEST_INTERVAL_DAYS);
-            let base_days = plant.intervals.at_energy(energy_mj);
+            let base_days = plant.shortened(plant.intervals.at_energy(energy_mj));
             plant.adjustment_days = plant
                 .adjustment_days
                 .max(wanted_days as i32 - base_days as i32);
+        }
+        self.revision += 1;
+    }
+
+    /// Shortens the interval if the soil dried out before the plant was due. Call it before
+    /// `water`, because the days since the last watering are the evidence.
+    ///
+    /// One report takes away at most half of the interval, and takes back the days that moist
+    /// soil added first.
+    pub fn report_dry_soil(&mut self, id: u32, today: Day) {
+        let energy_mj = daily_energy_mj(self.settings.latitude(), today);
+        if let Some(plant) = self.plants.iter_mut().find(|plant| plant.id == id) {
+            let waited_days = today.saturating_sub(plant.last_watered_day);
+            let interval_days = plant.interval_days(energy_mj);
+            let wanted_days = waited_days
+                .saturating_sub(DRY_SOIL_DAYS)
+                .max(interval_days.div_ceil(2));
+            if waited_days > 0 && wanted_days < interval_days {
+                let catalogue_days = plant.intervals.at_energy(energy_mj);
+                let base_days = plant.shortened(catalogue_days);
+                plant.adjustment_days = wanted_days.saturating_sub(base_days) as i32;
+                if wanted_days < base_days {
+                    plant.interval_share_permille = wanted_days * WHOLE_PERMILLE / catalogue_days;
+                }
+            }
         }
         self.revision += 1;
     }
@@ -354,6 +403,91 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn winter_garden(intervals: SeasonalIntervals, waited_days: u32) -> Garden {
+        let mut garden = Garden::default();
+        garden.add(NewPlant {
+            name: "Cactus".into(),
+            species: String::new(),
+            room: String::new(),
+            care_id: None,
+            intervals,
+            last_watered_day: JANUARY_15_2026 - waited_days,
+        });
+        garden
+    }
+
+    fn winter_and_summer_days(garden: &Garden) -> [u32; 2] {
+        [JANUARY_15_2026, JANUARY_15_2026 + 181]
+            .map(|day| garden.plants[0].interval_days_on(day, latitude(40)))
+    }
+
+    const JANUARY_15_2026: Day = 20_468;
+    const CACTUS: SeasonalIntervals = SeasonalIntervals(14, 14, 30, 90);
+
+    #[test]
+    fn dry_soil_in_winter_shortens_the_summer_in_proportion() {
+        let mut garden = winter_garden(CACTUS, 61);
+        assert_eq!(winter_and_summer_days(&garden), [90, 14]);
+        garden.report_dry_soil(1, JANUARY_15_2026);
+        assert_eq!(winter_and_summer_days(&garden), [60, 9]);
+    }
+
+    #[test]
+    fn dry_soil_shortens_only_a_plant_that_was_not_late() {
+        for (waited_days, expected_days) in [
+            (0, 14),
+            (1, 7),
+            (5, 7),
+            (10, 9),
+            (14, 13),
+            (15, 14),
+            (30, 14),
+        ] {
+            let mut garden = winter_garden(POTHOS, waited_days);
+            garden.report_dry_soil(1, JANUARY_15_2026);
+            assert_eq!(winter_and_summer_days(&garden)[0], expected_days);
+        }
+    }
+
+    #[test]
+    fn dry_soil_takes_back_what_moist_soil_added() {
+        let mut garden = winter_garden(POTHOS, 18);
+        garden.report_moist_soil(1, JANUARY_15_2026);
+        assert_eq!(winter_and_summer_days(&garden), [20, 13]);
+        garden.report_dry_soil(1, JANUARY_15_2026);
+        assert_eq!(winter_and_summer_days(&garden), [17, 10]);
+        assert_eq!(garden.plants[0].interval_share_permille, WHOLE_PERMILLE);
+    }
+
+    #[test]
+    fn moist_soil_lengthens_a_shortened_interval() {
+        let mut garden = winter_garden(POTHOS, 8);
+        garden.report_dry_soil(1, JANUARY_15_2026);
+        assert_eq!(winter_and_summer_days(&garden)[0], 7);
+        garden.report_moist_soil(1, JANUARY_15_2026);
+        assert_eq!(winter_and_summer_days(&garden)[0], 10);
+    }
+
+    #[test]
+    fn every_early_report_gives_exactly_the_interval_it_asks_for() {
+        for winter_days in 2..=LONGEST_INTERVAL_DAYS {
+            for waited_days in winter_days.div_ceil(2) + 1..=winter_days {
+                let intervals = SeasonalIntervals(7, 7, 10, winter_days);
+                let mut garden = winter_garden(intervals, waited_days);
+                garden.report_dry_soil(1, JANUARY_15_2026);
+                assert_eq!(winter_and_summer_days(&garden)[0], waited_days - 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_plant_saved_without_a_share_keeps_its_interval() {
+        let saved = r#"{"i":1,"n":"Pothos","w":[7,7,10,14],"a":2,"l":20468}"#;
+        let plant: Plant = serde_json::from_str(saved).unwrap();
+        assert_eq!(plant.interval_days_on(JANUARY_15_2026, latitude(40)), 16);
+        assert_eq!(serde_json::to_string(&plant).unwrap(), saved);
     }
 
     #[test]
