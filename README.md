@@ -219,12 +219,14 @@ Trefle has no watering advice, and OpenFarm shut down. Plantfolio Common Plants 
 in days for each season. Its authors are not horticulturists, so the interval is a starting
 point. Two reports fit it to your home.
 
-"Soil still moist" adds days to every interval. "Soil was dry" first takes those days back, then
-shortens every interval by the same proportion. A fixed number of days would go wrong there. A
-cactus that waits 90 days in winter and 14 in summer would lose its whole summer interval to a
-winter report of 30 days. A report on a plant that was watered late changes nothing, because the
-delay explains the dry soil. One report takes at most half of the interval, so a wrong tap does
-limited harm.
+"Soil still moist" makes the interval reach two days past today. "Soil was dry" makes it end the day
+before today. Each report stretches or shrinks the intervals of the whole year by the same factor.
+A fixed number of days would go wrong there. A cactus that waits 90 days in winter and 14 in summer
+would lose its whole summer interval to a winter report of 30 days.
+
+A dry report on a plant that was watered late changes nothing, because the delay explains the dry
+soil. One dry report takes at most half of the interval, so a wrong tap does limited harm. No
+interval grows past 120 days.
 
 ---
 
