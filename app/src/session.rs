@@ -1,6 +1,7 @@
 //! The state of the open app, and how it stays equal to the calendar.
 
 use crate::browser::{now_ms, time_zone, today};
+use crate::config::Config;
 use crate::google::{ApiError, Client, request_token, revoke};
 use crate::store::{self, LocalState, Token, Watering};
 use garden::calendar::{Slot, history_event};
@@ -41,6 +42,7 @@ impl From<GardenTooLarge> for SyncError {
 
 #[derive(Clone, Copy)]
 pub struct Session {
+    pub config: StoredValue<Config>,
     pub state: RwSignal<LocalState>,
     pub today: RwSignal<Day>,
     pub status: RwSignal<SyncStatus>,
@@ -50,8 +52,9 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn start() -> Self {
+    pub fn start(config: Config) -> Self {
         let session = Self {
+            config: StoredValue::new(config),
             state: RwSignal::new(store::load_state()),
             today: RwSignal::new(today()),
             status: RwSignal::new(SyncStatus::SignedOut),
@@ -129,14 +132,18 @@ impl Session {
     pub fn sign_in(self) {
         spawn_local(async move {
             let known = self.state.with_untracked(|state| state.person.clone());
-            let token =
-                match request_token(known.as_ref().map(|person| person.email.as_str())).await {
-                    Ok(token) => token,
-                    Err(error) => {
-                        self.status.set(SyncStatus::Failed(error.message().into()));
-                        return;
-                    }
-                };
+            let token = match request_token(
+                self.config.get_value().google_client_id(),
+                known.as_ref().map(|person| person.email.as_str()),
+            )
+            .await
+            {
+                Ok(token) => token,
+                Err(error) => {
+                    self.status.set(SyncStatus::Failed(error.message().into()));
+                    return;
+                }
+            };
             let person = match Client::new(token.clone()).person().await {
                 Ok(person) => person,
                 Err(error) => {

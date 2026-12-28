@@ -4,7 +4,8 @@ Waterline identifies your houseplants from a photo, looks up how often each one 
 groups them into shared watering visits. The visits are events with reminders in your own
 Google Calendar. The app is Rust compiled to WebAssembly, and there is no Waterline server.
 
-The hosting is in [`martinjlowm/aws`](https://github.com/martinjlowm/aws), under `waterline/`.
+This repository builds and releases the app.
+[`martinjlowm/aws`](https://github.com/martinjlowm/aws) hosts it, under `waterline/`.
 
 ---
 
@@ -41,12 +42,20 @@ While the consent screen is in testing mode, only the test users you list can si
 2. In the settings, expose the API key and list the same two origins.
 3. Set `WATERLINE_PLANTNET_KEY` in `.env`.
 
-### Deploy from GitHub Actions
+### Release a version
 
-1. Deploy the hosting once by hand, as `waterline/README.md` in `martinjlowm/aws` describes.
-2. In this repository's Actions settings, set the variables and the secret from the table in
-   the reference section.
-3. Push to `main`.
+1. Raise `version` under `[workspace.package]` in `Cargo.toml`, run `just build`, and commit
+   `Cargo.toml` and `Cargo.lock`.
+2. Tag the commit with that version, for example `git tag v0.2.0`, and push the tag.
+
+CI publishes the package once every check passes. The live site changes when
+`martinjlowm/aws` pins the new version.
+
+### Host the app
+
+1. Add the package from a release as a dependency.
+2. Serve the files in `dist` over HTTPS, with `index.html` at the root.
+3. Serve `/config.json` beside them, as the reference section describes.
 
 ### Change a workflow
 
@@ -108,14 +117,20 @@ through `just test`.
 | `calendar.app.created` | Create the Waterline calendar and its events. No other calendar is reachable |
 | `calendar.calendarlist.readonly` | Find the Waterline calendar after the browser is cleared |
 
-### GitHub Actions settings
+### The release package
 
-| Name | Kind | Value |
+`waterline-<version>.tgz` is an npm package named `@martinjlowm/waterline`. Its `dist`
+directory holds the page, the WebAssembly, the styles, the fonts and the watering data.
+
+### `/config.json`
+
+| Field | Value | While it is empty or missing |
 |---|---|---|
-| `WATERLINE_GOOGLE_CLIENT_ID` | Variable | The OAuth client ID |
-| `WATERLINE_PLANTNET_KEY` | Variable | The Pl@ntNet key |
-| `AWS_DEPLOY_ROLE_ARN` | Variable | The output of the `waterline-deployment` stack. The deploy job is skipped while it is empty |
-| `AWS_ORG` | Secret | The JSON that `just org` prints in `martinjlowm/aws` |
+| `googleClientId` | The OAuth client ID | Sign-in is off. Plants stay in the browser |
+| `plantnetKey` | The Pl@ntNet key | Photo recognition is off. Search by name works |
+
+The page downloads this file, so both values are public. `just serve` writes it from
+`WATERLINE_GOOGLE_CLIENT_ID` and `WATERLINE_PLANTNET_KEY` in `.env`.
 
 ---
 

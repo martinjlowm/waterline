@@ -4,6 +4,7 @@ use crate::components::settings::SettingsPanel;
 use crate::components::shelf::Shelf;
 use crate::components::sync_bar::SyncBar;
 use crate::components::visits::{NextVisit, Upcoming};
+use crate::config::Config;
 use crate::session::Session;
 use leptos::ev::visibilitychange;
 use leptos::prelude::*;
@@ -11,8 +12,8 @@ use planner::schedule::Visit;
 use web_sys::VisibilityState;
 
 #[component]
-pub fn App() -> impl IntoView {
-    let session = Session::start();
+pub fn App(config: Config) -> impl IntoView {
+    let session = Session::start(config);
     provide_context(session);
 
     // This event bubbles from the document to the window.

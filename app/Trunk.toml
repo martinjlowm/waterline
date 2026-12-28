@@ -3,6 +3,11 @@ target = "index.html"
 dist = "dist"
 filehash = true
 
+[[hooks]]
+stage = "post_build"
+command = "node"
+command_arguments = ["write-config.mjs"]
+
 [watch]
 watch = ["src", "style", "index.html", "public", "../crates", "../data"]
 

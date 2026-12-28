@@ -1,4 +1,3 @@
-use crate::google;
 use crate::session::{Session, SyncStatus};
 use leptos::prelude::*;
 
@@ -12,10 +11,11 @@ pub fn SyncBar() -> impl IntoView {
             SyncStatus::Syncing | SyncStatus::Synced | SyncStatus::Conflict(_)
         )
     };
+    let can_sign_in = session
+        .config
+        .with_value(|config| config.google_client_id().is_some());
     let status_text = move || match session.status.get() {
-        SyncStatus::SignedOut if google::client_id().is_none() => {
-            "Saved in this browser only".to_string()
-        }
+        SyncStatus::SignedOut if !can_sign_in => "Saved in this browser only".to_string(),
         SyncStatus::SignedOut => "Not connected to Google Calendar".into(),
         SyncStatus::Syncing => "Updating Google Calendar".into(),
         SyncStatus::Synced => "In your Google Calendar".into(),
@@ -32,7 +32,7 @@ pub fn SyncBar() -> impl IntoView {
                     person().filter(|_| signed_in()).map(|person| view! { <span>{person.email}</span> })
                 }}
             </p>
-            <Show when=|| google::client_id().is_some()>
+            <Show when=move || can_sign_in>
                 <Show
                     when=signed_in
                     fallback=move || {

@@ -69,13 +69,16 @@ pub fn AddPlant(on_close: impl Fn() + Copy + Send + Sync + 'static) -> impl Into
     let step = RwSignal::new(Step::Find);
     let photo = StoredValue::new_local(None::<Photo>);
     let error = RwSignal::new(None::<&'static str>);
+    let can_identify = session
+        .config
+        .with_value(|config| config.plantnet_key().is_some());
 
     let on_photo = move |taken: Photo| {
         photo.set_value(Some(taken.clone()));
         error.set(None);
         step.set(Step::Identifying);
         spawn_local(async move {
-            match plantnet::identify(&taken.full).await {
+            match plantnet::identify(session.config.get_value().plantnet_key(), &taken.full).await {
                 Ok(candidates) => step.set(Step::Choose(candidates)),
                 Err(failure) => {
                     error.set(Some(failure.message()));
@@ -100,7 +103,7 @@ pub fn AddPlant(on_close: impl Fn() + Copy + Send + Sync + 'static) -> impl Into
             {move || match step.get() {
                 Step::Find => {
                     view! {
-                        <Show when=|| plantnet::api_key().is_some()>
+                        <Show when=move || can_identify>
                             <Viewfinder on_photo on_error=move |message| error.set(Some(message)) />
                         </Show>
                         <NameSearch on_choose=move |entry| {

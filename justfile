@@ -21,9 +21,14 @@ fmt:
 fmt-check:
     treefmt --ci
 
-# Write app/dist, which is what gets deployed
+# Write app/dist, the page and its WebAssembly
 build:
     cd app && trunk build --release
+
+# Write target/waterline-<version>.tgz, which is what a release carries
+[doc("Pack the built application for a host to install")]
+package: build
+    node package.mjs
 
 # The application on localhost:8080, rebuilt on every edit
 serve:

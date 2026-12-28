@@ -2,20 +2,17 @@ import {
   App,
   cacheV4,
   checkoutV7,
-  configureAwsCredentialsV6,
   downloadArtifactV8,
   expression,
   Job,
   nixInstallerActionV23,
   RunnerLabel,
   Stack,
-  setupBunV2,
-  setupNodeV6,
   uploadArtifactV7,
   Workflow,
 } from '@factbird/cdkactions';
 
-const { and, eq, github, hashFiles, neq, secrets, vars } = expression;
+const { github, hashFiles, startsWith } = expression;
 
 const checkout = checkoutV7.pinned('3d3c42e5aac5ba805825da76410c181273ba90b1', 'v7.0.1');
 const installNix = nixInstallerActionV23.pinned('3138316df39ed29be04236d7ffc686fa525866aa', 'v23');
@@ -28,16 +25,10 @@ const downloadArtifact = downloadArtifactV8.pinned(
   '9000827ccba6bdab643e8b6fd33ac0654aef8333',
   'v8.0.2',
 );
-const setupNode = setupNodeV6.pinned('249970729cb0ef3589644e2896645e5dc5ba9c38', 'v6.5.0');
-const setupBun = setupBunV2.pinned('0c5077e51419868618aeaa5fe8019c62421857d6', 'v2.2.0');
-const configureAwsCredentials = configureAwsCredentialsV6.pinned(
-  '789683517d297d8e6dae7a179e3ab5483a61a739',
-  'v6.3.3',
-);
 
 /** The nixpkgs commit in devenv.lock, so CI and the lock file agree on every package. */
 const DEVENV = 'github:NixOS/nixpkgs/fd1462031fdee08f65fd0b4c6b64e22239a77870#devenv';
-const BUNDLE_ARTIFACT = 'waterline-bundle';
+const PACKAGE_ARTIFACT = 'waterline-package';
 
 /** The default App adds the workflow that checks these manifests against this file. */
 const app = new App({ outdir: '../workflows' });
@@ -46,7 +37,7 @@ const stack = new Stack(app, 'waterline');
 const ci = new Workflow(stack, 'ci', {
   name: 'CI',
   on: {
-    push: { branches: ['main'] },
+    push: { branches: ['main'], tags: ['v*'] },
     pullRequest: {},
     workflowDispatch: {},
   },
@@ -87,62 +78,42 @@ const build = new Job(ci, 'build', {
   timeoutMinutes: 30,
   steps: [
     ...shell('build'),
-    {
-      name: 'Build',
-      run: 'devenv shell -- just build',
-      env: {
-        WATERLINE_GOOGLE_CLIENT_ID: vars.WATERLINE_GOOGLE_CLIENT_ID,
-        WATERLINE_PLANTNET_KEY: vars.WATERLINE_PLANTNET_KEY,
-      },
-    },
+    { name: 'Build and pack', run: 'devenv shell -- just package' },
     uploadArtifact({
-      id: 'upload-bundle',
-      name: 'Keep the bundle',
-      with: { name: BUNDLE_ARTIFACT, path: 'app/dist', ifNoFilesFound: 'error', retentionDays: 7 },
+      id: 'upload-package',
+      name: 'Keep the package',
+      with: {
+        name: PACKAGE_ARTIFACT,
+        path: 'target/waterline-*.tgz',
+        ifNoFilesFound: 'error',
+        retentionDays: 7,
+      },
     }),
   ],
 });
 
-const deploy = new Job(ci, 'deploy', {
-  name: 'Deploy to AWS',
+const release = new Job(ci, 'release', {
+  name: 'Publish the release',
   runsOn: RunnerLabel.UBUNTU_LATEST,
-  timeoutMinutes: 30,
-  // The role trusts only this branch. The variable is empty until the AWS account exists.
-  if: and(eq(github.ref, 'refs/heads/main'), neq(vars.AWS_DEPLOY_ROLE_ARN, '')),
-  permissions: { contents: 'read', idToken: 'write' },
-  concurrency: { group: 'deploy', cancelInProgress: false },
+  timeoutMinutes: 5,
+  if: startsWith(github.ref, 'refs/tags/v'),
+  permissions: { contents: 'write' },
   steps: [
-    checkout({
-      id: 'checkout',
-      name: 'Check out the infrastructure',
-      with: { repository: 'martinjlowm/aws', ref: 'master', persistCredentials: false },
-    }),
     downloadArtifact({
-      id: 'download-bundle',
-      name: 'Fetch the bundle',
-      with: { name: BUNDLE_ARTIFACT, path: 'waterline/bundle' },
-    }),
-    setupNode({ id: 'setup-node', name: 'Install Node', with: { nodeVersion: '24' } }),
-    setupBun({ id: 'setup-bun', name: 'Install Bun' }),
-    {
-      name: 'Install the CDK',
-      run: 'corepack enable\nyarn install --immutable',
-    },
-    configureAwsCredentials({
-      id: 'credentials',
-      name: 'Assume the deployment role',
-      with: { awsRegion: 'eu-west-1', roleToAssume: vars.AWS_DEPLOY_ROLE_ARN },
+      id: 'download-package',
+      name: 'Fetch the package',
+      with: { name: PACKAGE_ARTIFACT },
     }),
     {
-      name: 'Deploy',
-      workingDirectory: 'waterline',
-      run: 'yarn cdk deploy waterline-dns waterline-site --require-approval never',
-      env: { AWS_ORG: secrets.AWS_ORG, WATERLINE_BUNDLE: 'bundle' },
+      // The file name carries the version in Cargo.toml, so a tag that differs finds no file.
+      name: 'Publish',
+      run: 'gh release create "$TAG" "waterline-${TAG#v}.tgz" --verify-tag --generate-notes',
+      env: { GH_REPO: github.repository, GH_TOKEN: github.token, TAG: github.refName },
     },
   ],
 });
-deploy.addDependency(prove);
-deploy.addDependency(check);
-deploy.addDependency(build);
+release.addDependency(prove);
+release.addDependency(check);
+release.addDependency(build);
 
 app.synth();

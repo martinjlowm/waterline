@@ -30,10 +30,6 @@ const USER_INFO: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 const EXPIRY_MARGIN_MS: f64 = 60_000.0;
 const RETRIES_MAX: u32 = 4;
 
-pub fn client_id() -> Option<&'static str> {
-    option_env!("WATERLINE_GOOGLE_CLIENT_ID").filter(|id| !id.is_empty())
-}
-
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(extends = Object)]
@@ -80,7 +76,7 @@ pub enum SignInError {
 impl SignInError {
     pub fn message(&self) -> &'static str {
         match self {
-            Self::NotConfigured => "This build has no Google client ID, so sign-in is off.",
+            Self::NotConfigured => "This site has no Google client ID, so sign-in is off.",
             Self::ScriptMissing => {
                 "Google sign-in did not load. Check your connection or content blocker, then reload."
             }
@@ -95,8 +91,11 @@ impl SignInError {
 }
 
 /// Opens Google's consent window. Call this from a click, or the browser blocks the window.
-pub async fn request_token(login_hint: Option<&str>) -> Result<Token, SignInError> {
-    let client_id = client_id().ok_or(SignInError::NotConfigured)?;
+pub async fn request_token(
+    client_id: Option<&str>,
+    login_hint: Option<&str>,
+) -> Result<Token, SignInError> {
+    let client_id = client_id.ok_or(SignInError::NotConfigured)?;
     let mut opened = Ok(());
     let promise = Promise::new(&mut |resolve, reject| {
         let config: TokenClientConfig = Object::new().unchecked_into();
