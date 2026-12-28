@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "garden"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "chrono",
  "planner",
@@ -994,7 +994,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "planner"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "vstd",
 ]
@@ -1816,7 +1816,7 @@ dependencies = [
 
 [[package]]
 name = "waterline"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "console_error_panic_hook",
  "futures-channel",
