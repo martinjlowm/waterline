@@ -2,7 +2,7 @@
 
 use crate::session::Session;
 use crate::store::load_photo;
-use garden::date::{Day, season};
+use garden::date::Day;
 use garden::model::{Plant, Settings};
 use leptos::prelude::*;
 
@@ -12,15 +12,16 @@ const LOST_PER_OVERDUE_DAY: f64 = 0.05;
 const LOWEST: f64 = 0.04;
 
 fn days_left(plant: &Plant, settings: Settings, today: Day) -> i64 {
-    let due = plant.due_day(season(today, settings.hemisphere));
+    let due = plant.due_day(today, settings.hemisphere);
     i64::from(due) - i64::from(today)
 }
 
 fn water_level(plant: &Plant, settings: Settings, today: Day) -> f64 {
-    let interval = f64::from(plant.interval_days(season(today, settings.hemisphere)));
+    let due = plant.due_day(today, settings.hemisphere);
+    let wait_days = f64::from(due.saturating_sub(plant.last_watered_day).max(1));
     let left = days_left(plant, settings, today) as f64;
     if left >= 0.0 {
-        LINE + (1.0 - LINE) * (left / interval).min(1.0)
+        LINE + (1.0 - LINE) * (left / wait_days).min(1.0)
     } else {
         (LINE + left * LOST_PER_OVERDUE_DAY).max(LOWEST)
     }

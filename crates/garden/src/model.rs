@@ -1,5 +1,5 @@
 use crate::date::{Day, Hemisphere, Season, season};
-use planner::schedule::{Cadence, Grouping, LAST_DAY, Visit, plan};
+use planner::schedule::{Cadence, Gap, Grouping, LAST_DAY, Visit, plan};
 use serde::{Deserialize, Serialize};
 
 pub const LONGEST_INTERVAL_DAYS: u32 = 120;
@@ -107,9 +107,35 @@ impl Plant {
             .clamp(1, LONGEST_INTERVAL_DAYS)
     }
 
-    pub fn due_day(&self, season: Season) -> Day {
-        self.last_watered_day
-            .saturating_add(self.interval_days(season))
+    fn longest_interval_days(&self) -> u32 {
+        [
+            Season::Spring,
+            Season::Summer,
+            Season::Autumn,
+            Season::Winter,
+        ]
+        .into_iter()
+        .map(|season| self.interval_days(season))
+        .fold(1, u32::max)
+    }
+
+    /// The first day from `today` on when the days since the last watering reach the interval
+    /// of that day. A plant that is due already keeps the day its current interval gives.
+    pub fn due_day(&self, today: Day, hemisphere: Hemisphere) -> Day {
+        let due_by_interval_of = |day| {
+            self.last_watered_day
+                .saturating_add(self.interval_days(season(day, hemisphere)))
+        };
+        let due_today = due_by_interval_of(today);
+        if due_today <= today {
+            return due_today;
+        }
+        let latest = self
+            .last_watered_day
+            .saturating_add(self.longest_interval_days());
+        (today..latest)
+            .find(|&day| due_by_interval_of(day) <= day)
+            .unwrap_or(latest)
     }
 }
 
@@ -177,27 +203,29 @@ impl Garden {
 
     /// Every visit over the coming weeks. Each plant appears in at least one of them.
     pub fn visits(&self, today: Day) -> Vec<Visit> {
-        let season = season(today, self.settings.hemisphere);
+        let planned_days = self
+            .plants
+            .iter()
+            .map(Plant::longest_interval_days)
+            .fold(PLANNED_DAYS, u32::max);
+        let horizon = today.saturating_add(planned_days).min(LAST_DAY);
+        let seasons: Vec<Season> = (today..=horizon)
+            .map(|day| season(day, self.settings.hemisphere))
+            .collect();
         let cadences: Vec<Cadence> = self
             .plants
             .iter()
-            .map(|plant| {
-                Cadence::new(
-                    plant.last_watered_day.min(today),
-                    plant.interval_days(season),
-                    self.settings.grouping.into(),
-                )
+            .map(|plant| Cadence {
+                last_watered_day: plant.last_watered_day.min(today),
+                gaps: seasons
+                    .iter()
+                    .map(|&season| {
+                        Gap::new(plant.interval_days(season), self.settings.grouping.into())
+                    })
+                    .collect(),
             })
             .collect();
-        let longest_interval_days = cadences
-            .iter()
-            .map(|cadence| cadence.longest_gap_days)
-            .max()
-            .unwrap_or(0);
-        let horizon = today
-            .saturating_add(PLANNED_DAYS.max(longest_interval_days))
-            .min(LAST_DAY);
-        plan(&cadences, today, horizon).expect("cadences and horizon are in range by construction")
+        plan(&cadences, today, horizon).expect("every cadence covers the days up to the horizon")
     }
 
     pub fn plants_in(&self, visit: &Visit) -> Vec<&Plant> {
@@ -206,5 +234,80 @@ impl Garden {
             .iter()
             .filter_map(|&index| self.plants.get(index))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::date::day_from_civil;
+
+    fn day(year: i32, month: u32, day_of_month: u32) -> Day {
+        day_from_civil(year, month, day_of_month).unwrap()
+    }
+
+    fn garden(
+        intervals: SeasonalIntervals,
+        last_watered_day: Day,
+        hemisphere: Hemisphere,
+    ) -> Garden {
+        let mut garden = Garden::default();
+        garden.settings.grouping = GroupingPreference::Exact;
+        garden.settings.hemisphere = hemisphere;
+        garden.add(NewPlant {
+            name: "Pothos".into(),
+            species: String::new(),
+            room: String::new(),
+            care_id: None,
+            intervals,
+            last_watered_day,
+        });
+        garden
+    }
+
+    fn visit_days(garden: &Garden, today: Day) -> Vec<Day> {
+        garden.visits(today).iter().map(|visit| visit.day).collect()
+    }
+
+    const POTHOS: SeasonalIntervals = SeasonalIntervals(7, 7, 10, 14);
+
+    #[test]
+    fn a_winter_plan_uses_spring_intervals_from_march() {
+        let today = day(2027, 2, 10);
+        let garden = garden(POTHOS, today, Hemisphere::Northern);
+        assert_eq!(
+            visit_days(&garden, today)[..4],
+            [
+                day(2027, 2, 24),
+                day(2027, 3, 3),
+                day(2027, 3, 10),
+                day(2027, 3, 17)
+            ]
+        );
+    }
+
+    #[test]
+    fn an_autumn_plan_waits_longer_from_december() {
+        let today = day(2026, 11, 14);
+        let garden = garden(POTHOS, today, Hemisphere::Northern);
+        assert_eq!(
+            visit_days(&garden, today)[..3],
+            [day(2026, 11, 24), day(2026, 12, 8), day(2026, 12, 22)]
+        );
+    }
+
+    #[test]
+    fn the_shelf_and_the_plan_agree_on_every_day_of_a_year() {
+        for hemisphere in [Hemisphere::Northern, Hemisphere::Southern] {
+            for intervals in [POTHOS, SeasonalIntervals(14, 10, 30, 60)] {
+                for today in day(2026, 1, 1)..=day(2026, 12, 31) {
+                    for waited_days in [0, 5, 9, 13, 40, 90] {
+                        let garden = garden(intervals, today - waited_days, hemisphere);
+                        let due = garden.plants[0].due_day(today, hemisphere);
+                        assert_eq!(garden.visits(today)[0].day, due.max(today));
+                    }
+                }
+            }
+        }
     }
 }

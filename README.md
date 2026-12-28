@@ -98,18 +98,18 @@ manifests" workflow fails if they differ.
 
 | Function | Property |
 |---|---|
-| `schedule::plan` | No plant is watered before its shortest gap or after its longest gap |
+| `schedule::plan` | No plant is watered before the shortest gap of that day, or later than the first day it is due |
 | | A visit takes every plant that is ready |
-| | Every visit is on the deadline of at least one plant, so none can move later |
+| | At least one plant is due on every visit, so none can move later |
 | | Every plant that falls due by the horizon has a visit |
-| `schedule::Cadence::new` | Any input gives a valid cadence, never longer than the interval |
+| `schedule::Gap::new` | Any interval of at least one day gives a valid gap, never longer than the interval |
 | `chunks::split`, `chunks::join` | Joining the parts restores the bytes, and each part fits a property |
 | `reconcile::reconcile` | Each existing event is either reused or deleted, never both |
 | `revisions::newest` | The result is the highest revision |
 | `revisions::resolve` | A change that exists on one side only is never discarded |
 
-Serde, the browser and Google Calendar are outside the proofs. Four tests cover the shipped data and Serde,
-through `just test`.
+Serde, the browser and Google Calendar are outside the proofs. Tests cover the shipped data, Serde
+and the change of season, through `just test`.
 
 ### Where data lives
 
@@ -168,7 +168,10 @@ in the browser, and the next sign-in updates the calendar.
 
 ### Why visits are planned this way
 
-A plan waits until some plant reaches its deadline, then waters every plant that is ready. The
+A plant is due on the first day when the days since its last watering reach the interval of that
+day. A plan made in February therefore uses spring intervals from March.
+
+A plan waits until some plant is due, then waters every plant that is ready. The
 "Water early to save a trip" setting decides how early a plant is ready. The proofs bound every
 gap. They do not claim that the number of visits is the smallest possible.
 

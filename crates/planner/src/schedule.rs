@@ -7,8 +7,6 @@ verus! {
 /// The largest day number the planner accepts, counted from 1970-01-01.
 pub const LAST_DAY: u32 = 1_000_000;
 
-pub const LONGEST_GAP_DAYS: u32 = 366;
-
 /// How far ahead of its deadline a plant can join a visit made for another plant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Grouping {
@@ -17,11 +15,19 @@ pub enum Grouping {
     Eager,
 }
 
+/// A plant can join a visit `shortest_days` after its last watering, and needs one after
+/// `longest_days`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Gap {
+    pub shortest_days: u32,
+    pub longest_days: u32,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Cadence {
     pub last_watered_day: u32,
-    pub shortest_gap_days: u32,
-    pub longest_gap_days: u32,
+    /// `gaps[n]` holds on the day `n` days after the first planned day.
+    pub gaps: Vec<Gap>,
 }
 
 /// One trip with the watering can. `plants` holds indices into the cadences.
@@ -31,50 +37,58 @@ pub struct Visit {
     pub plants: Vec<usize>,
 }
 
-impl Cadence {
+impl Gap {
     pub open spec fn valid(self) -> bool {
-        &&& self.last_watered_day <= LAST_DAY
-        &&& 1 <= self.shortest_gap_days <= self.longest_gap_days <= LONGEST_GAP_DAYS
-    }
-
-    fn is_valid(&self) -> (valid: bool)
-        ensures
-            valid == self.valid(),
-    {
-        self.last_watered_day <= LAST_DAY && 1 <= self.shortest_gap_days && self.shortest_gap_days
-            <= self.longest_gap_days && self.longest_gap_days <= LONGEST_GAP_DAYS
+        1 <= self.shortest_days <= self.longest_days
     }
 
     /// The interval is the longest gap, so grouping only ever waters a plant sooner.
-    pub fn new(last_watered_day: u32, interval_days: u32, grouping: Grouping) -> (cadence: Self)
+    pub fn new(interval_days: u32, grouping: Grouping) -> (gap: Self)
         ensures
-            cadence.valid(),
-            last_watered_day <= LAST_DAY ==> cadence.last_watered_day == last_watered_day,
-            1 <= interval_days <= LONGEST_GAP_DAYS ==> cadence.longest_gap_days == interval_days,
-            grouping is Exact ==> cadence.shortest_gap_days == cadence.longest_gap_days,
-            3 * cadence.shortest_gap_days >= 2 * cadence.longest_gap_days,
+            gap.valid(),
+            1 <= interval_days ==> gap.longest_days == interval_days,
+            grouping is Exact ==> gap.shortest_days == gap.longest_days,
+            3 * gap.shortest_days >= 2 * gap.longest_days,
     {
-        let longest_gap_days = if interval_days < 1 {
+        let longest_days = if interval_days < 1 {
             1
-        } else if interval_days > LONGEST_GAP_DAYS {
-            LONGEST_GAP_DAYS
         } else {
             interval_days
         };
         let pulled_forward_days = match grouping {
             Grouping::Exact => 0,
-            Grouping::Balanced => longest_gap_days / 4,
-            Grouping::Eager => longest_gap_days / 3,
+            Grouping::Balanced => longest_days / 4,
+            Grouping::Eager => longest_days / 3,
         };
-        Cadence {
-            last_watered_day: if last_watered_day > LAST_DAY {
-                LAST_DAY
-            } else {
-                last_watered_day
-            },
-            shortest_gap_days: longest_gap_days - pulled_forward_days,
-            longest_gap_days,
+        Gap { shortest_days: longest_days - pulled_forward_days, longest_days }
+    }
+}
+
+impl Cadence {
+    pub open spec fn covers(self, days: int) -> bool {
+        &&& days <= self.gaps@.len()
+        &&& forall|n: int| 0 <= n < self.gaps@.len() ==> (#[trigger] self.gaps@[n]).valid()
+    }
+
+    fn is_covering(&self, days: usize) -> (covering: bool)
+        ensures
+            covering == self.covers(days as int),
+    {
+        let mut n = 0;
+        while n < self.gaps.len()
+            invariant
+                n <= self.gaps@.len(),
+                forall|m: int| 0 <= m < n ==> (#[trigger] self.gaps@[m]).valid(),
+            decreases self.gaps@.len() - n,
+        {
+            let gap = self.gaps[n];
+            if gap.shortest_days < 1 || gap.longest_days < gap.shortest_days {
+                assert(!self.gaps@[n as int].valid());
+                return false;
+            }
+            n += 1;
         }
+        days <= self.gaps.len()
     }
 }
 
@@ -104,23 +118,48 @@ pub open spec fn last_watering(
     }
 }
 
-pub open spec fn later(a: int, b: int) -> int {
-    if a >= b {
-        a
-    } else {
-        b
-    }
-}
-
-/// The last day `plant` can wait for. An overdue plant waits for `today`.
-pub open spec fn deadline(
+pub open spec fn ready(
     cadences: Seq<Cadence>,
     visits: Seq<Visit>,
     count: int,
     plant: int,
     today: int,
-) -> int {
-    later(last_watering(cadences, visits, count, plant) + cadences[plant].longest_gap_days, today)
+    day: int,
+) -> bool {
+    day >= last_watering(cadences, visits, count, plant) + cadences[plant].gaps@[day
+        - today].shortest_days
+}
+
+pub open spec fn due(
+    cadences: Seq<Cadence>,
+    visits: Seq<Visit>,
+    count: int,
+    plant: int,
+    today: int,
+    day: int,
+) -> bool {
+    day >= last_watering(cadences, visits, count, plant) + cadences[plant].gaps@[day
+        - today].longest_days
+}
+
+pub open spec fn first_open_day(visits: Seq<Visit>, count: int, today: int) -> int {
+    if count <= 0 {
+        today
+    } else {
+        visits[count - 1].day + 1
+    }
+}
+
+pub open spec fn none_due_before(
+    cadences: Seq<Cadence>,
+    visits: Seq<Visit>,
+    count: int,
+    today: int,
+    end: int,
+) -> bool {
+    forall|plant: int, day: int|
+        0 <= plant < cadences.len() && first_open_day(visits, count, today) <= day < end
+            ==> !#[trigger] due(cadences, visits, count, plant, today, day)
 }
 
 pub open spec fn visit_is_sound(
@@ -132,30 +171,30 @@ pub open spec fn visit_is_sound(
 ) -> bool {
     let visit = visits[k];
     &&& today <= visit.day <= horizon
-    &&& k > 0 ==> visits[k - 1].day < visit.day
+    &&& first_open_day(visits, k, today) <= visit.day
     &&& forall|slot: int|
         0 <= slot < visit.plants@.len() ==> #[trigger] visit.plants@[slot] < cadences.len()
     // No plant is watered too soon, and every plant that can join the visit does.
     &&& forall|plant: int|
-        0 <= plant < cadences.len() ==> (#[trigger] waters(visit, plant) <==> visit.day
-            >= last_watering(cadences, visits, k, plant) + cadences[plant].shortest_gap_days)
-    // No plant waits past its deadline.
-    &&& forall|plant: int|
-        0 <= plant < cadences.len() ==> visit.day <= #[trigger] deadline(
+        0 <= plant < cadences.len() ==> (#[trigger] waters(visit, plant) <==> ready(
             cadences,
             visits,
             k,
             plant,
             today,
-        )
-    // The visit cannot be postponed, because some plant is at its deadline.
+            visit.day as int,
+        ))
+    // No plant waits past the first day it is due.
+    &&& none_due_before(cadences, visits, k, today, visit.day as int)
+    // The visit cannot be postponed, because some plant is due.
     &&& exists|plant: int|
-        0 <= plant < cadences.len() && visit.day == #[trigger] deadline(
+        0 <= plant < cadences.len() && #[trigger] due(
             cadences,
             visits,
             k,
             plant,
             today,
+            visit.day as int,
         )
 }
 
@@ -168,19 +207,13 @@ pub open spec fn schedule_is_sound(
     &&& forall|k: int|
         0 <= k < visits.len() ==> #[trigger] visit_is_sound(cadences, visits, k, today, horizon)
     // Nothing that falls due by the horizon is left out.
-    &&& forall|plant: int|
-        0 <= plant < cadences.len() ==> #[trigger] deadline(
-            cadences,
-            visits,
-            visits.len() as int,
-            plant,
-            today,
-        ) > horizon
+    &&& none_due_before(cadences, visits, visits.len() as int, today, horizon + 1)
 }
 
-pub open spec fn accepts(cadences: Seq<Cadence>, horizon: int) -> bool {
+pub open spec fn accepts(cadences: Seq<Cadence>, today: int, horizon: int) -> bool {
     &&& horizon <= LAST_DAY
-    &&& forall|i: int| 0 <= i < cadences.len() ==> (#[trigger] cadences[i]).valid()
+    &&& forall|i: int|
+        0 <= i < cadences.len() ==> (#[trigger] cadences[i]).covers(horizon + 1 - today)
 }
 
 proof fn last_watering_ignores_later_visits(
@@ -207,6 +240,32 @@ proof fn last_watering_ignores_later_visits(
     }
 }
 
+proof fn none_due_ignores_later_visits(
+    cadences: Seq<Cadence>,
+    visits: Seq<Visit>,
+    next: Visit,
+    count: int,
+    today: int,
+    end: int,
+)
+    requires
+        0 <= count <= visits.len(),
+        none_due_before(cadences, visits, count, today, end),
+    ensures
+        none_due_before(cadences, visits.push(next), count, today, end),
+{
+    let extended = visits.push(next);
+    if count > 0 {
+        assert(extended[count - 1] == visits[count - 1]);
+    }
+    assert forall|plant: int, day: int|
+        0 <= plant < cadences.len() && first_open_day(extended, count, today) <= day
+            < end implies !#[trigger] due(cadences, extended, count, plant, today, day) by {
+        last_watering_ignores_later_visits(cadences, visits, next, count, plant);
+        assert(!due(cadences, visits, count, plant, today, day));
+    }
+}
+
 proof fn soundness_ignores_later_visits(
     cadences: Seq<Cadence>,
     visits: Seq<Visit>,
@@ -222,6 +281,7 @@ proof fn soundness_ignores_later_visits(
         visit_is_sound(cadences, visits.push(next), k, today, horizon),
 {
     let extended = visits.push(next);
+    let day = visits[k].day as int;
     assert(extended[k] == visits[k]);
     if k > 0 {
         assert(extended[k - 1] == visits[k - 1]);
@@ -230,33 +290,25 @@ proof fn soundness_ignores_later_visits(
         == last_watering(cadences, visits, k, plant) by {
         last_watering_ignores_later_visits(cadences, visits, next, k, plant);
     }
+    none_due_ignores_later_visits(cadences, visits, next, k, today, day);
     let forced = choose|plant: int|
-        0 <= plant < cadences.len() && visits[k].day == #[trigger] deadline(
-            cadences,
-            visits,
-            k,
-            plant,
-            today,
-        );
-    assert(extended[k].day == deadline(cadences, extended, k, forced, today));
-    assert forall|plant: int| 0 <= plant < cadences.len() implies extended[k].day
-        <= #[trigger] deadline(cadences, extended, k, plant, today) by {
-        assert(visits[k].day <= deadline(cadences, visits, k, plant, today));
-    }
+        0 <= plant < cadences.len() && #[trigger] due(cadences, visits, k, plant, today, day);
+    assert(due(cadences, extended, k, forced, today, day));
 }
 
-fn all_valid(cadences: &[Cadence]) -> (valid: bool)
+fn all_cover(cadences: &[Cadence], days: usize) -> (covering: bool)
     ensures
-        valid <==> forall|i: int| 0 <= i < cadences.len() ==> (#[trigger] cadences[i]).valid(),
+        covering <==> forall|i: int|
+            0 <= i < cadences.len() ==> (#[trigger] cadences[i]).covers(days as int),
 {
     let mut i = 0;
     while i < cadences.len()
         invariant
             i <= cadences.len(),
-            forall|j: int| 0 <= j < i ==> (#[trigger] cadences[j]).valid(),
+            forall|j: int| 0 <= j < i ==> (#[trigger] cadences[j]).covers(days as int),
         decreases cadences.len() - i,
     {
-        if !cadences[i].is_valid() {
+        if !cadences[i].is_covering(days) {
             return false;
         }
         i += 1;
@@ -264,98 +316,82 @@ fn all_valid(cadences: &[Cadence]) -> (valid: bool)
     true
 }
 
-fn first_deadline(cadences: &[Cadence], last_days: &[u32], today: u32) -> (day: u32)
-    requires
-        0 < cadences.len() == last_days.len(),
-        forall|i: int| 0 <= i < cadences.len() ==> (#[trigger] cadences[i]).valid(),
-        forall|i: int| 0 <= i < last_days.len() ==> #[trigger] last_days[i] <= LAST_DAY,
+fn has_waited(last_day: u32, gap_days: u32, day: u32) -> (waited: bool)
     ensures
-        forall|i: int|
-            0 <= i < cadences.len() ==> day <= later(
-                #[trigger] last_days[i] + cadences[i].longest_gap_days,
-                today as int,
-            ),
-        exists|i: int|
-            0 <= i < cadences.len() && day == later(
-                #[trigger] last_days[i] + cadences[i].longest_gap_days,
-                today as int,
-            ),
+        waited == (day >= last_day + gap_days),
 {
-    let mut first = last_days[0] + cadences[0].longest_gap_days;
-    let ghost mut holder: int = 0;
-    let mut i = 1;
-    while i < cadences.len()
-        invariant
-            1 <= i <= cadences.len(),
-            cadences.len() == last_days.len(),
-            forall|j: int| 0 <= j < cadences.len() ==> (#[trigger] cadences[j]).valid(),
-            forall|j: int| 0 <= j < last_days.len() ==> #[trigger] last_days[j] <= LAST_DAY,
-            0 <= holder < i,
-            first == last_days[holder] + cadences[holder].longest_gap_days,
-            forall|j: int|
-                0 <= j < i ==> first <= #[trigger] last_days[j] + cadences[j].longest_gap_days,
-        decreases cadences.len() - i,
-    {
-        let due = last_days[i] + cadences[i].longest_gap_days;
-        if due < first {
-            first = due;
-            proof {
-                holder = i as int;
-            }
-        }
-        i += 1;
-    }
-    let day = if first >= today {
-        first
-    } else {
-        today
-    };
-    assert(day == later(last_days[holder] + cadences[holder].longest_gap_days, today as int));
-    day
+    day >= last_day && day - last_day >= gap_days
 }
 
-fn ready_plants(cadences: &[Cadence], last_days: &[u32], day: u32) -> (ready: Vec<usize>)
+/// `n` is the position of `day` in the gaps of each cadence.
+fn any_due(cadences: &[Cadence], last_days: &[u32], n: usize, day: u32) -> (found: bool)
     requires
         cadences.len() == last_days.len(),
-        forall|i: int| 0 <= i < cadences.len() ==> (#[trigger] cadences[i]).valid(),
-        forall|i: int| 0 <= i < last_days.len() ==> #[trigger] last_days[i] <= LAST_DAY,
+        forall|i: int| 0 <= i < cadences.len() ==> n < (#[trigger] cadences[i]).gaps@.len(),
     ensures
-        forall|slot: int| 0 <= slot < ready.len() ==> #[trigger] ready[slot] < cadences.len(),
-        forall|i: int|
-            0 <= i < cadences.len() ==> (day >= #[trigger] last_days[i]
-                + cadences[i].shortest_gap_days <==> lists(ready@, i)),
+        found <==> exists|i: int|
+            0 <= i < cadences.len() && day >= #[trigger] last_days[i]
+                + cadences[i].gaps@[n as int].longest_days,
 {
-    let mut ready: Vec<usize> = Vec::new();
     let mut i = 0;
     while i < cadences.len()
         invariant
             i <= cadences.len(),
             cadences.len() == last_days.len(),
-            forall|j: int| 0 <= j < cadences.len() ==> (#[trigger] cadences[j]).valid(),
-            forall|j: int| 0 <= j < last_days.len() ==> #[trigger] last_days[j] <= LAST_DAY,
-            forall|slot: int| 0 <= slot < ready.len() ==> #[trigger] ready[slot] < i,
+            forall|j: int| 0 <= j < cadences.len() ==> n < (#[trigger] cadences[j]).gaps@.len(),
             forall|j: int|
-                0 <= j < i ==> (day >= #[trigger] last_days[j] + cadences[j].shortest_gap_days
-                    <==> lists(ready@, j)),
+                0 <= j < i ==> day < #[trigger] last_days[j]
+                    + cadences[j].gaps@[n as int].longest_days,
         decreases cadences.len() - i,
     {
-        let ghost before = ready@;
-        if day >= last_days[i] + cadences[i].shortest_gap_days {
-            ready.push(i);
+        if has_waited(last_days[i], cadences[i].gaps[n].longest_days, day) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn ready_plants(cadences: &[Cadence], last_days: &[u32], n: usize, day: u32) -> (plants: Vec<usize>)
+    requires
+        cadences.len() == last_days.len(),
+        forall|i: int| 0 <= i < cadences.len() ==> n < (#[trigger] cadences[i]).gaps@.len(),
+    ensures
+        forall|slot: int| 0 <= slot < plants.len() ==> #[trigger] plants[slot] < cadences.len(),
+        forall|i: int|
+            0 <= i < cadences.len() ==> (day >= #[trigger] last_days[i]
+                + cadences[i].gaps@[n as int].shortest_days <==> lists(plants@, i)),
+{
+    let mut plants: Vec<usize> = Vec::new();
+    let mut i = 0;
+    while i < cadences.len()
+        invariant
+            i <= cadences.len(),
+            cadences.len() == last_days.len(),
+            forall|j: int| 0 <= j < cadences.len() ==> n < (#[trigger] cadences[j]).gaps@.len(),
+            forall|slot: int| 0 <= slot < plants.len() ==> #[trigger] plants[slot] < i,
+            forall|j: int|
+                0 <= j < i ==> (day >= #[trigger] last_days[j]
+                    + cadences[j].gaps@[n as int].shortest_days <==> lists(plants@, j)),
+        decreases cadences.len() - i,
+    {
+        let ghost before = plants@;
+        if has_waited(last_days[i], cadences[i].gaps[n].shortest_days, day) {
+            plants.push(i);
             proof {
-                assert(ready@[before.len() as int] == i);
+                assert(plants@[before.len() as int] == i);
                 assert forall|j: int| 0 <= j < i implies lists(before, j) == #[trigger] lists(
-                    ready@,
+                    plants@,
                     j,
                 ) by {
                     if lists(before, j) {
                         let slot = choose|slot: int|
                             0 <= slot < before.len() && #[trigger] before[slot] == j;
-                        assert(ready@[slot] == j);
+                        assert(plants@[slot] == j);
                     }
-                    if lists(ready@, j) {
+                    if lists(plants@, j) {
                         let slot = choose|slot: int|
-                            0 <= slot < ready@.len() && #[trigger] ready@[slot] == j;
+                            0 <= slot < plants@.len() && #[trigger] plants@[slot] == j;
                         assert(before[slot] == j);
                     }
                 }
@@ -363,19 +399,18 @@ fn ready_plants(cadences: &[Cadence], last_days: &[u32], day: u32) -> (ready: Ve
         }
         i += 1;
     }
-    ready
+    plants
 }
 
-fn water_ready(cadences: &[Cadence], last_days: &[u32], day: u32) -> (after: Vec<u32>)
+fn water_ready(cadences: &[Cadence], last_days: &[u32], n: usize, day: u32) -> (after: Vec<u32>)
     requires
         cadences.len() == last_days.len(),
-        forall|i: int| 0 <= i < cadences.len() ==> (#[trigger] cadences[i]).valid(),
-        forall|i: int| 0 <= i < last_days.len() ==> #[trigger] last_days[i] <= LAST_DAY,
+        forall|i: int| 0 <= i < cadences.len() ==> n < (#[trigger] cadences[i]).gaps@.len(),
     ensures
         after.len() == last_days.len(),
         forall|i: int|
             0 <= i < after.len() ==> #[trigger] after[i] == if day >= last_days[i]
-                + cadences[i].shortest_gap_days {
+                + cadences[i].gaps@[n as int].shortest_days {
                 day
             } else {
                 last_days[i]
@@ -388,18 +423,17 @@ fn water_ready(cadences: &[Cadence], last_days: &[u32], day: u32) -> (after: Vec
             i <= last_days.len(),
             after.len() == i,
             cadences.len() == last_days.len(),
-            forall|j: int| 0 <= j < cadences.len() ==> (#[trigger] cadences[j]).valid(),
-            forall|j: int| 0 <= j < last_days.len() ==> #[trigger] last_days[j] <= LAST_DAY,
+            forall|j: int| 0 <= j < cadences.len() ==> n < (#[trigger] cadences[j]).gaps@.len(),
             forall|j: int|
                 0 <= j < i ==> #[trigger] after[j] == if day >= last_days[j]
-                    + cadences[j].shortest_gap_days {
+                    + cadences[j].gaps@[n as int].shortest_days {
                     day
                 } else {
                     last_days[j]
                 },
         decreases last_days.len() - i,
     {
-        if day >= last_days[i] + cadences[i].shortest_gap_days {
+        if has_waited(last_days[i], cadences[i].gaps[n].shortest_days, day) {
             after.push(day);
         } else {
             after.push(last_days[i]);
@@ -433,11 +467,11 @@ fn initial_last_days(cadences: &[Cadence]) -> (last_days: Vec<u32>)
 
 /// Plans every visit from `today` to `horizon`, both included.
 ///
-/// Each visit waits until a plant reaches its deadline, then takes every plant that is
-/// ready. `None` means that a cadence or the horizon is out of range.
+/// Each visit waits until a plant is due, then takes every plant that is ready. `None`
+/// means that the horizon is out of range, or that a cadence does not cover every day.
 pub fn plan(cadences: &[Cadence], today: u32, horizon: u32) -> (planned: Option<Vec<Visit>>)
     ensures
-        planned is Some <==> accepts(cadences@, horizon as int),
+        planned is Some <==> accepts(cadences@, today as int, horizon as int),
         planned matches Some(visits) ==> schedule_is_sound(
             cadences@,
             visits@,
@@ -445,21 +479,40 @@ pub fn plan(cadences: &[Cadence], today: u32, horizon: u32) -> (planned: Option<
             horizon as int,
         ),
 {
-    if horizon > LAST_DAY || !all_valid(cadences) {
+    if horizon > LAST_DAY {
         return None;
     }
-    let mut visits: Vec<Visit> = Vec::new();
-    if cadences.is_empty() {
-        return Some(visits);
+    let days = if today <= horizon {
+        (horizon - today + 1) as usize
+    } else {
+        0
+    };
+    if !all_cover(cadences, days) {
+        proof {
+            let short = choose|i: int|
+                0 <= i < cadences.len() && !(#[trigger] cadences[i]).covers(days as int);
+            assert(!cadences@[short].covers(horizon + 1 - today));
+        }
+        return None;
     }
+    proof {
+        assert forall|i: int| 0 <= i < cadences.len() implies (#[trigger] cadences@[i]).covers(
+            horizon + 1 - today,
+        ) by {
+            assert(cadences[i].covers(days as int));
+        }
+    }
+    let mut visits: Vec<Visit> = Vec::new();
     let mut last_days = initial_last_days(cadences);
-    let ghost mut first_open_day: int = today as int;
+    let mut day = today;
 
-    loop
+    while day <= horizon
         invariant
-            accepts(cadences@, horizon as int),
-            0 < cadences.len() == last_days.len(),
-            forall|i: int| 0 <= i < last_days.len() ==> #[trigger] last_days[i] <= LAST_DAY,
+            horizon <= LAST_DAY,
+            accepts(cadences@, today as int, horizon as int),
+            today <= day,
+            day <= horizon + 1 || day == today,
+            cadences.len() == last_days.len(),
             forall|i: int|
                 0 <= i < last_days.len() ==> #[trigger] last_days[i] == last_watering(
                     cadences@,
@@ -475,98 +528,112 @@ pub fn plan(cadences: &[Cadence], today: u32, horizon: u32) -> (planned: Option<
                     today as int,
                     horizon as int,
                 ),
-            first_open_day >= today,
-            visits.len() > 0 ==> first_open_day == visits[visits.len() - 1].day + 1,
-            forall|i: int|
-                0 <= i < last_days.len() ==> first_open_day <= later(
-                    #[trigger] last_days[i] + cadences[i].longest_gap_days,
-                    today as int,
-                ),
-        decreases horizon + 1 - first_open_day,
-    {
-        let day = first_deadline(cadences, &last_days, today);
-        if day > horizon {
-            proof {
-                assert forall|plant: int| 0 <= plant < cadences.len() implies #[trigger] deadline(
-                    cadences@,
-                    visits@,
-                    visits@.len() as int,
-                    plant,
-                    today as int,
-                ) > horizon by {
-                    assert(last_days[plant] == last_watering(
-                        cadences@,
-                        visits@,
-                        visits@.len() as int,
-                        plant,
-                    ));
-                }
-            }
-            return Some(visits);
-        }
-        let ready = ready_plants(cadences, &last_days, day);
-        let after = water_ready(cadences, &last_days, day);
-        let visit = Visit { day, plants: ready };
-
-        proof {
-            let old_visits = visits@;
-            let count = old_visits.len() as int;
-            let extended = old_visits.push(visit);
-            assert forall|k: int| 0 <= k < count implies #[trigger] visit_is_sound(
+            first_open_day(visits@, visits.len() as int, today as int) <= day,
+            none_due_before(
                 cadences@,
-                extended,
-                k,
+                visits@,
+                visits.len() as int,
                 today as int,
-                horizon as int,
-            ) by {
-                soundness_ignores_later_visits(
+                day as int,
+            ),
+        decreases horizon + 1 - day,
+    {
+        let n = (day - today) as usize;
+        assert forall|i: int| 0 <= i < cadences.len() implies n < (
+        #[trigger] cadences[i]).gaps@.len() by {
+            assert(cadences@[i].covers(horizon + 1 - today));
+        }
+        let ghost old_visits = visits@;
+        let ghost count = old_visits.len() as int;
+        if any_due(cadences, &last_days, n, day) {
+            let plants = ready_plants(cadences, &last_days, n, day);
+            let after = water_ready(cadences, &last_days, n, day);
+            let visit = Visit { day, plants };
+
+            proof {
+                let extended = old_visits.push(visit);
+                assert forall|k: int| 0 <= k < count implies #[trigger] visit_is_sound(
                     cadences@,
-                    old_visits,
-                    visit,
+                    extended,
                     k,
                     today as int,
                     horizon as int,
-                );
-            }
-            assert forall|plant: int| 0 <= plant < cadences.len() implies last_watering(
-                cadences@,
-                extended,
-                count,
-                plant,
-            ) == #[trigger] last_days[plant] by {
-                last_watering_ignores_later_visits(cadences@, old_visits, visit, count, plant);
-            }
-            assert forall|plant: int| 0 <= plant < cadences.len() implies (#[trigger] waters(
-                visit,
-                plant,
-            ) <==> visit.day >= last_watering(cadences@, extended, count, plant)
-                + cadences[plant].shortest_gap_days) by {
-                assert(last_days[plant] == last_watering(cadences@, extended, count, plant));
-            }
-            assert forall|plant: int| 0 <= plant < cadences.len() implies visit.day
-                <= #[trigger] deadline(cadences@, extended, count, plant, today as int) by {
-                assert(last_days[plant] == last_watering(cadences@, extended, count, plant));
-            }
-            let forced = choose|i: int|
-                0 <= i < cadences.len() && day == later(
-                    #[trigger] last_days[i] + cadences[i].longest_gap_days,
+                ) by {
+                    soundness_ignores_later_visits(
+                        cadences@,
+                        old_visits,
+                        visit,
+                        k,
+                        today as int,
+                        horizon as int,
+                    );
+                }
+                assert forall|plant: int| 0 <= plant < cadences.len() implies last_watering(
+                    cadences@,
+                    extended,
+                    count,
+                    plant,
+                ) == #[trigger] last_days[plant] by {
+                    last_watering_ignores_later_visits(cadences@, old_visits, visit, count, plant);
+                }
+                assert forall|plant: int| 0 <= plant < cadences.len() implies (#[trigger] waters(
+                    visit,
+                    plant,
+                ) <==> ready(cadences@, extended, count, plant, today as int, day as int)) by {
+                    assert(last_days[plant] == last_watering(cadences@, extended, count, plant));
+                }
+                none_due_ignores_later_visits(
+                    cadences@,
+                    old_visits,
+                    visit,
+                    count,
                     today as int,
+                    day as int,
                 );
-            assert(visit.day == deadline(cadences@, extended, count, forced, today as int));
-            assert(first_open_day <= day);
-            assert(visit_is_sound(cadences@, extended, count, today as int, horizon as int));
-            assert forall|plant: int| 0 <= plant < cadences.len() implies #[trigger] after[plant]
-                == last_watering(cadences@, extended, count + 1, plant) by {
-                assert(extended[count] == visit);
-                assert(last_days[plant] == last_watering(cadences@, extended, count, plant));
-                assert(waters(visit, plant) <==> day >= last_days[plant]
-                    + cadences[plant].shortest_gap_days);
+                let forced = choose|i: int|
+                    0 <= i < cadences.len() && day >= #[trigger] last_days[i]
+                        + cadences[i].gaps@[n as int].longest_days;
+                assert(due(cadences@, extended, count, forced, today as int, day as int));
+                if count > 0 {
+                    assert(extended[count - 1] == old_visits[count - 1]);
+                }
+                assert(visit_is_sound(cadences@, extended, count, today as int, horizon as int));
+                assert forall|plant: int| 0 <= plant < cadences.len() implies #[trigger] after[plant]
+                    == last_watering(cadences@, extended, count + 1, plant) by {
+                    assert(extended[count] == visit);
+                    assert(last_days[plant] == last_watering(cadences@, extended, count, plant));
+                    assert(waters(visit, plant) <==> day >= last_days[plant]
+                        + cadences[plant].gaps@[n as int].shortest_days);
+                }
             }
-            first_open_day = day + 1;
+            visits.push(visit);
+            last_days = after;
+        } else {
+            proof {
+                assert forall|plant: int, d: int|
+                    0 <= plant < cadences.len() && first_open_day(old_visits, count, today as int)
+                        <= d < day + 1 implies !#[trigger] due(
+                    cadences@,
+                    old_visits,
+                    count,
+                    plant,
+                    today as int,
+                    d,
+                ) by {
+                    if d == day {
+                        assert(last_days[plant] == last_watering(
+                            cadences@,
+                            old_visits,
+                            count,
+                            plant,
+                        ));
+                    }
+                }
+            }
         }
-        visits.push(visit);
-        last_days = after;
+        day += 1;
     }
+    Some(visits)
 }
 
 } // verus!
