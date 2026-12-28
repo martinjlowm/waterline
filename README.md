@@ -65,6 +65,7 @@ CI publishes the package once every check passes. The live site changes when
 1. Add the package from a release as a dependency.
 2. Serve the files in `dist` over HTTPS, with `index.html` at the root.
 3. Serve `/config.json` beside them, as the reference section describes.
+4. If you send a `Permissions-Policy` header, allow `camera=(self)` and `geolocation=(self)`.
 
 ### Change a workflow
 
@@ -109,13 +110,13 @@ manifests" workflow fails if they differ.
 | `revisions::resolve` | A change that exists on one side only is never discarded |
 
 Serde, the browser and Google Calendar are outside the proofs. Tests cover the shipped data, Serde
-and the change of season, through `just test`.
+and the solar energy, through `just test`.
 
 ### Where data lives
 
 | Data | Place | Lifetime |
 |---|---|---|
-| Plants, settings, name and email address | `localStorage` | Until the browser data is cleared |
+| Plants, settings with the latitude, name and email address | `localStorage` | Until the browser data is cleared |
 | Photo thumbnails | `localStorage` | The same. The calendar does not hold them |
 | Google access token | `sessionStorage` | Until the tab closes or the token expires |
 | Plants and settings | Every scheduled event | Until the event is deleted |
@@ -169,11 +170,31 @@ in the browser, and the next sign-in updates the calendar.
 ### Why visits are planned this way
 
 A plant is due on the first day when the days since its last watering reach the interval of that
-day. A plan made in February therefore uses spring intervals from March.
+day. A plan made in winter therefore uses shorter intervals as spring comes closer.
 
 A plan waits until some plant is due, then waters every plant that is ready. The
 "Water early to save a trip" setting decides how early a plant is ready. The proofs bound every
 gap. They do not claim that the number of visits is the smallest possible.
+
+### Why the interval follows the sun
+
+A plant drinks more when it gets more light. The watering data has one interval for each season,
+but a season says little without a place. In December, the sun can deliver 4 MJ/m² a day in
+Copenhagen, 12 in Rome and 35 in Singapore. The app calculates that energy from the date and the
+latitude, with the equations of
+[FAO paper 56](https://www.fao.org/4/x0490e/x0490e07.htm). They combine the length of the day with
+the angle of the sun.
+
+The energy of a day selects an interval between those of the data. The middle of each season at
+40° north has exactly the interval of that season, and the days between them change gradually. The
+data names no climate, so 40° is an assumption. Outside the range of energies at 40°, the
+interval of winter or summer holds.
+
+The browser supplies the latitude if the person agrees. Longitude adds nothing to a daily total,
+so the app drops it. It rounds the latitude to a degree, because every event in the calendar
+carries it. Without a location, the app uses 40° in the hemisphere that the settings name.
+
+The energy ignores clouds, windows, lamps and heating. "Soil still moist" corrects for those.
 
 ### Why photos are recognised in the browser
 

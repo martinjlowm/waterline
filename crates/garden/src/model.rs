@@ -1,4 +1,5 @@
-use crate::date::{Day, Hemisphere, Season, season};
+use crate::date::{Day, Hemisphere};
+use crate::sunlight::{Latitude, daily_energy_mj};
 use planner::schedule::{Cadence, Gap, Grouping, LAST_DAY, Visit, plan};
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,21 @@ pub struct Settings {
     pub grouping: GroupingPreference,
     #[serde(rename = "e")]
     pub hemisphere: Hemisphere,
+    #[serde(rename = "l", default, skip_serializing_if = "Option::is_none")]
+    pub shared_latitude: Option<Latitude>,
+}
+
+impl Settings {
+    pub fn latitude(&self) -> Latitude {
+        self.shared_latitude
+            .unwrap_or(Latitude::assumed_in(self.hemisphere))
+    }
+
+    /// Sets the hemisphere too, so it still holds after the person removes the latitude.
+    pub fn share_latitude(&mut self, latitude: Latitude) {
+        self.shared_latitude = Some(latitude);
+        self.hemisphere = latitude.hemisphere();
+    }
 }
 
 impl Default for Settings {
@@ -33,6 +49,7 @@ impl Default for Settings {
             reminder_hour: 9,
             grouping: GroupingPreference::default(),
             hemisphere: Hemisphere::default(),
+            shared_latitude: None,
         }
     }
 }
@@ -58,7 +75,14 @@ impl From<GroupingPreference> for Grouping {
     }
 }
 
-/// Days between waterings in each season.
+/// The solar energy that stands for each season of the catalogue, in megajoules per square
+/// metre and day. Each is the energy in the middle of that season at 40 degrees north.
+const SPRING_ENERGY_MJ: f64 = 34.7;
+const SUMMER_ENERGY_MJ: f64 = 40.8;
+const AUTUMN_ENERGY_MJ: f64 = 22.5;
+const WINTER_ENERGY_MJ: f64 = 15.0;
+
+/// Days between waterings in spring, summer, autumn and winter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeasonalIntervals(pub u32, pub u32, pub u32, pub u32);
 
@@ -67,13 +91,27 @@ impl SeasonalIntervals {
         Self(days, days, days, days)
     }
 
-    pub fn during(self, season: Season) -> u32 {
-        match season {
-            Season::Spring => self.0,
-            Season::Summer => self.1,
-            Season::Autumn => self.2,
-            Season::Winter => self.3,
+    fn longest(self) -> u32 {
+        self.0.max(self.1).max(self.2).max(self.3)
+    }
+
+    pub fn at_energy(self, energy_mj: f64) -> u32 {
+        let by_rising_energy = [
+            (WINTER_ENERGY_MJ, self.3),
+            (AUTUMN_ENERGY_MJ, self.2),
+            (SPRING_ENERGY_MJ, self.0),
+            (SUMMER_ENERGY_MJ, self.1),
+        ];
+        for pair in by_rising_energy.windows(2) {
+            let [(darker_mj, darker_days), (brighter_mj, brighter_days)] = [pair[0], pair[1]];
+            if energy_mj <= brighter_mj {
+                let share = ((energy_mj - darker_mj) / (brighter_mj - darker_mj)).max(0.0);
+                let days = f64::from(darker_days)
+                    + share * (f64::from(brighter_days) - f64::from(darker_days));
+                return days.round() as u32;
+            }
         }
+        self.1
     }
 }
 
@@ -92,7 +130,7 @@ pub struct Plant {
     pub care_id: Option<String>,
     #[serde(rename = "w")]
     pub intervals: SeasonalIntervals,
-    /// Added to every seasonal interval. Each report of moist soil increases it.
+    /// Added to the interval of every day. Each report of moist soil increases it.
     #[serde(rename = "a", default)]
     pub adjustment_days: i32,
     #[serde(rename = "l")]
@@ -100,31 +138,30 @@ pub struct Plant {
 }
 
 impl Plant {
-    pub fn interval_days(&self, season: Season) -> u32 {
-        self.intervals
-            .during(season)
+    fn adjusted(&self, interval_days: u32) -> u32 {
+        interval_days
             .saturating_add_signed(self.adjustment_days)
             .clamp(1, LONGEST_INTERVAL_DAYS)
     }
 
+    fn interval_days(&self, energy_mj: f64) -> u32 {
+        self.adjusted(self.intervals.at_energy(energy_mj))
+    }
+
+    pub fn interval_days_on(&self, day: Day, latitude: Latitude) -> u32 {
+        self.interval_days(daily_energy_mj(latitude, day))
+    }
+
     fn longest_interval_days(&self) -> u32 {
-        [
-            Season::Spring,
-            Season::Summer,
-            Season::Autumn,
-            Season::Winter,
-        ]
-        .into_iter()
-        .map(|season| self.interval_days(season))
-        .fold(1, u32::max)
+        self.adjusted(self.intervals.longest())
     }
 
     /// The first day from `today` on when the days since the last watering reach the interval
     /// of that day. A plant that is due already keeps the day its current interval gives.
-    pub fn due_day(&self, today: Day, hemisphere: Hemisphere) -> Day {
+    pub fn due_day(&self, today: Day, latitude: Latitude) -> Day {
         let due_by_interval_of = |day| {
             self.last_watered_day
-                .saturating_add(self.interval_days(season(day, hemisphere)))
+                .saturating_add(self.interval_days_on(day, latitude))
         };
         let due_today = due_by_interval_of(today);
         if due_today <= today {
@@ -183,12 +220,12 @@ impl Garden {
 
     /// Moves the plant's deadline past today, and keeps the longer interval.
     pub fn report_moist_soil(&mut self, id: u32, today: Day) {
-        let season = season(today, self.settings.hemisphere);
+        let energy_mj = daily_energy_mj(self.settings.latitude(), today);
         if let Some(plant) = self.plants.iter_mut().find(|plant| plant.id == id) {
             let wanted_days = (today + MOIST_SOIL_DAYS)
                 .saturating_sub(plant.last_watered_day)
                 .clamp(1, LONGEST_INTERVAL_DAYS);
-            let base_days = plant.intervals.during(season);
+            let base_days = plant.intervals.at_energy(energy_mj);
             plant.adjustment_days = plant
                 .adjustment_days
                 .max(wanted_days as i32 - base_days as i32);
@@ -209,18 +246,22 @@ impl Garden {
             .map(Plant::longest_interval_days)
             .fold(PLANNED_DAYS, u32::max);
         let horizon = today.saturating_add(planned_days).min(LAST_DAY);
-        let seasons: Vec<Season> = (today..=horizon)
-            .map(|day| season(day, self.settings.hemisphere))
+        let latitude = self.settings.latitude();
+        let energies_mj: Vec<f64> = (today..=horizon)
+            .map(|day| daily_energy_mj(latitude, day))
             .collect();
         let cadences: Vec<Cadence> = self
             .plants
             .iter()
             .map(|plant| Cadence {
                 last_watered_day: plant.last_watered_day.min(today),
-                gaps: seasons
+                gaps: energies_mj
                     .iter()
-                    .map(|&season| {
-                        Gap::new(plant.interval_days(season), self.settings.grouping.into())
+                    .map(|&energy_mj| {
+                        Gap::new(
+                            plant.interval_days(energy_mj),
+                            self.settings.grouping.into(),
+                        )
                     })
                     .collect(),
             })
@@ -242,72 +283,86 @@ mod tests {
     use super::*;
     use crate::date::day_from_civil;
 
+    const POTHOS: SeasonalIntervals = SeasonalIntervals(7, 7, 10, 14);
+
     fn day(year: i32, month: u32, day_of_month: u32) -> Day {
         day_from_civil(year, month, day_of_month).unwrap()
     }
 
-    fn garden(
-        intervals: SeasonalIntervals,
-        last_watered_day: Day,
-        hemisphere: Hemisphere,
-    ) -> Garden {
-        let mut garden = Garden::default();
-        garden.settings.grouping = GroupingPreference::Exact;
-        garden.settings.hemisphere = hemisphere;
-        garden.add(NewPlant {
-            name: "Pothos".into(),
-            species: String::new(),
-            room: String::new(),
-            care_id: None,
-            intervals,
-            last_watered_day,
-        });
-        garden
+    fn latitude(degrees: i8) -> Latitude {
+        degrees.try_into().unwrap()
     }
 
-    fn visit_days(garden: &Garden, today: Day) -> Vec<Day> {
-        garden.visits(today).iter().map(|visit| visit.day).collect()
+    fn days_in(intervals: SeasonalIntervals, degrees: i8, day: Day) -> u32 {
+        intervals.at_energy(daily_energy_mj(latitude(degrees), day))
     }
-
-    const POTHOS: SeasonalIntervals = SeasonalIntervals(7, 7, 10, 14);
 
     #[test]
-    fn a_winter_plan_uses_spring_intervals_from_march() {
-        let today = day(2027, 2, 10);
-        let garden = garden(POTHOS, today, Hemisphere::Northern);
+    fn the_middle_of_each_season_has_the_interval_of_the_catalogue() {
+        let intervals = SeasonalIntervals(14, 10, 30, 60);
+        let middles = [
+            day(2026, 4, 15),
+            day(2026, 7, 15),
+            day(2026, 10, 15),
+            day(2026, 1, 15),
+        ];
         assert_eq!(
-            visit_days(&garden, today)[..4],
-            [
-                day(2027, 2, 24),
-                day(2027, 3, 3),
-                day(2027, 3, 10),
-                day(2027, 3, 17)
-            ]
+            middles.map(|day| days_in(intervals, 40, day)),
+            [14, 10, 30, 60]
         );
     }
 
     #[test]
-    fn an_autumn_plan_waits_longer_from_december() {
-        let today = day(2026, 11, 14);
-        let garden = garden(POTHOS, today, Hemisphere::Northern);
-        assert_eq!(
-            visit_days(&garden, today)[..3],
-            [day(2026, 11, 24), day(2026, 12, 8), day(2026, 12, 22)]
-        );
+    fn the_interval_follows_the_sun_of_the_place() {
+        let [june, october, december] = [day(2026, 6, 21), day(2026, 10, 15), day(2026, 12, 21)];
+        let in_place = |degrees| [june, october, december].map(|day| days_in(POTHOS, degrees, day));
+        assert_eq!(in_place(56), [7, 14, 14]);
+        assert_eq!(in_place(1), [7, 7, 7]);
+        assert_eq!(in_place(-34), [13, 7, 7]);
+    }
+
+    #[test]
+    fn the_interval_changes_by_one_day_at_a_time() {
+        for degrees in [-40, 40, 56] {
+            for today in day(2026, 1, 1)..day(2027, 1, 1) {
+                let [now, next] = [today, today + 1].map(|day| days_in(POTHOS, degrees, day));
+                assert!(now.abs_diff(next) <= 1);
+            }
+        }
     }
 
     #[test]
     fn the_shelf_and_the_plan_agree_on_every_day_of_a_year() {
-        for hemisphere in [Hemisphere::Northern, Hemisphere::Southern] {
+        for degrees in [-40, 1, 40, 56, 80] {
             for intervals in [POTHOS, SeasonalIntervals(14, 10, 30, 60)] {
                 for today in day(2026, 1, 1)..=day(2026, 12, 31) {
                     for waited_days in [0, 5, 9, 13, 40, 90] {
-                        let garden = garden(intervals, today - waited_days, hemisphere);
-                        let due = garden.plants[0].due_day(today, hemisphere);
+                        let mut garden = Garden::default();
+                        garden.settings.grouping = GroupingPreference::Exact;
+                        garden.settings.share_latitude(latitude(degrees));
+                        garden.add(NewPlant {
+                            name: "Pothos".into(),
+                            species: String::new(),
+                            room: String::new(),
+                            care_id: None,
+                            intervals,
+                            last_watered_day: today - waited_days,
+                        });
+                        let due = garden.plants[0].due_day(today, latitude(degrees));
                         assert_eq!(garden.visits(today)[0].day, due.max(today));
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn settings_saved_without_a_latitude_still_load() {
+        let settings: Settings = serde_json::from_str(r#"{"h":9,"g":"b","e":"s"}"#).unwrap();
+        assert_eq!(settings.latitude(), latitude(-40));
+        assert_eq!(
+            serde_json::to_string(&settings).unwrap(),
+            r#"{"h":9,"g":"b","e":"s"}"#
+        );
     }
 }

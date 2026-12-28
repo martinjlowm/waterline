@@ -6,6 +6,7 @@ mod camera;
 mod components;
 mod config;
 mod google;
+mod location;
 mod recognition;
 mod session;
 mod store;

@@ -15,6 +15,10 @@ fn civil(day: Day) -> NaiveDate {
     NaiveDate::default() + chrono::Days::new(u64::from(day))
 }
 
+pub fn day_of_year(day: Day) -> u32 {
+    civil(day).ordinal()
+}
+
 /// `2026-12-27`
 pub fn iso(day: Day) -> String {
     civil(day).format("%Y-%m-%d").to_string()
@@ -37,26 +41,4 @@ pub enum Hemisphere {
     Northern,
     #[serde(rename = "s")]
     Southern,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Season {
-    Spring,
-    Summer,
-    Autumn,
-    Winter,
-}
-
-pub fn season(day: Day, hemisphere: Hemisphere) -> Season {
-    let month = civil(day).month0();
-    let northern_month = match hemisphere {
-        Hemisphere::Northern => month,
-        Hemisphere::Southern => (month + 6) % 12,
-    };
-    match northern_month {
-        2..=4 => Season::Spring,
-        5..=7 => Season::Summer,
-        8..=10 => Season::Autumn,
-        _ => Season::Winter,
-    }
 }

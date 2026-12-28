@@ -3,7 +3,8 @@
 use crate::session::Session;
 use crate::store::load_photo;
 use garden::date::Day;
-use garden::model::{Plant, Settings};
+use garden::model::Plant;
+use garden::sunlight::Latitude;
 use leptos::prelude::*;
 
 /// The height of the line across the shelf, as a share of the pot.
@@ -11,15 +12,15 @@ const LINE: f64 = 0.28;
 const LOST_PER_OVERDUE_DAY: f64 = 0.05;
 const LOWEST: f64 = 0.04;
 
-fn days_left(plant: &Plant, settings: Settings, today: Day) -> i64 {
-    let due = plant.due_day(today, settings.hemisphere);
+fn days_left(plant: &Plant, latitude: Latitude, today: Day) -> i64 {
+    let due = plant.due_day(today, latitude);
     i64::from(due) - i64::from(today)
 }
 
-fn water_level(plant: &Plant, settings: Settings, today: Day) -> f64 {
-    let due = plant.due_day(today, settings.hemisphere);
+fn water_level(plant: &Plant, latitude: Latitude, today: Day) -> f64 {
+    let due = plant.due_day(today, latitude);
     let wait_days = f64::from(due.saturating_sub(plant.last_watered_day).max(1));
-    let left = days_left(plant, settings, today) as f64;
+    let left = days_left(plant, latitude, today) as f64;
     if left >= 0.0 {
         LINE + (1.0 - LINE) * (left / wait_days).min(1.0)
     } else {
@@ -43,14 +44,14 @@ pub fn Shelf(selected: RwSignal<Option<u32>>, adding: RwSignal<bool>) -> impl In
     let pots = move || {
         let today = session.today.get();
         session.state.with(|state| {
-            let settings = state.garden.settings;
+            let latitude = state.garden.settings.latitude();
             let mut plants: Vec<&Plant> = state.garden.plants.iter().collect();
-            plants.sort_by_key(|plant| days_left(plant, settings, today));
+            plants.sort_by_cached_key(|plant| days_left(plant, latitude, today));
             plants
                 .into_iter()
                 .map(|plant| {
                     let id = plant.id;
-                    let level = format!("{:.1}%", water_level(plant, settings, today) * 100.0);
+                    let level = format!("{:.1}%", water_level(plant, latitude, today) * 100.0);
                     view! {
                         <li>
                             <button class="plant" on:click=move |_| selected.set(Some(id))>
@@ -64,7 +65,7 @@ pub fn Shelf(selected: RwSignal<Option<u32>>, adding: RwSignal<bool>) -> impl In
                                     <span class="water" style:height=level></span>
                                 </span>
                                 <span class="name">{plant.name.clone()}</span>
-                                <span class="due">{due_text(days_left(plant, settings, today))}</span>
+                                <span class="due">{due_text(days_left(plant, latitude, today))}</span>
                             </button>
                         </li>
                     }
